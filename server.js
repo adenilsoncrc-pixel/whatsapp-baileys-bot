@@ -625,7 +625,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v34-recuperacao-chaves";
+const BOT_REVISION = "v35-vigia-reconexao";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -841,6 +841,28 @@ function isFlood(from) {
 }
 
 // ========== BOT ==========
+var lastDisconnectCode = null, lastDisconnectAt = null, reconnectAttempts = 0, notConnectedSince = Date.now();
+var startPending = false;
+function safeStartBot(delayMs) {
+  if (startPending) return;
+  startPending = true;
+  setTimeout(function() {
+    startPending = false;
+    reconnectAttempts++;
+    startBot().catch(function(error) {
+      console.error("[RECONEXAO] Falha ao iniciar:", error && error.message || error);
+      safeStartBot(Math.min(60000, 5000 * reconnectAttempts));
+    });
+  }, delayMs || 0);
+}
+// Vigia: se ficar desconectado (sem QR pendente) por mais de 10 min, reinicia o processo; o Render sobe de novo.
+setInterval(function() {
+  if (connectionStatus === "connected" || connectionStatus === "waiting_qr") { notConnectedSince = Date.now(); return; }
+  if (Date.now() - notConnectedSince > 10 * 60 * 1000) {
+    console.error("[VIGIA] Desconectado há mais de 10 min. Reiniciando processo.");
+    process.exit(1);
+  }
+}, 60000);
 async function startBot() {
   if (!makeWASocket) {
     ({
@@ -916,11 +938,15 @@ async function startBot() {
     if (u.connection === "close") {
       connectionStatus = "disconnected";
       var sc = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output ? u.lastDisconnect.error.output.statusCode : null;
-      if (sc !== DisconnectReason.loggedOut) { setTimeout(startBot, 5000); }
-      else { if (fs.existsSync(AUTH_DIR)) fs.rmSync(AUTH_DIR, { recursive: true }); latestQR = null; setTimeout(startBot, 3000); }
+      lastDisconnectCode = sc; lastDisconnectAt = new Date().toISOString();
+      console.log("[CONEXAO] Fechada. Código:", sc);
+      if (thisSocket !== sock) return;
+      if (sc !== DisconnectReason.loggedOut) { safeStartBot(5000); }
+      else { if (fs.existsSync(AUTH_DIR)) fs.rmSync(AUTH_DIR, { recursive: true }); latestQR = null; safeStartBot(3000); }
     }
     if (u.connection === "open") {
       connectionStatus = "connected";
+      reconnectAttempts = 0;
       connectionOpenedAt = new Date().toISOString();
       latestQR = null;
       console.log("Bot conectado!");
@@ -1401,7 +1427,7 @@ http.createServer(async function(req, res) {
     return res.end(JSON.stringify({
       status: connectionStatus, ai: GROQ_API_KEY ? "active" : "disabled",
       protocolos_total: stats.total, protocolos_hoje: stats.today,
-      revision: BOT_REVISION, uptime_seconds: Math.floor(process.uptime()),
+      revision: BOT_REVISION, uptime_seconds: Math.floor(process.uptime()), last_disconnect_code: lastDisconnectCode, last_disconnect_at: lastDisconnectAt, reconnect_attempts: reconnectAttempts,
       connected_at: connectionOpenedAt, last_message_event_at: lastMessageEventAt,
       message_event_count: messageEventCount, raw_message_count: rawMessageCount,
       last_raw_message_at: lastRawMessageAt,
@@ -1828,10 +1854,7 @@ http.createServer(async function(req, res) {
   res.writeHead(200); res.end("OK");
 }).listen(PORT, function() {
   console.log("Porta " + PORT + " | IA: " + (GROQ_API_KEY ? "ON" : "OFF"));
-  startBot().catch(function(error) {
-    connectionStatus = "startup_error";
-    console.error("[INICIALIZACAO]", error && error.stack || error);
-  });
+  safeStartBot(0);
 
   // ========== KEEP ALIVE (impedir Render de dormir) ==========
   setInterval(function() {
