@@ -1,7 +1,7 @@
 const http = require("http");
 const https = require("https");
 // Baileys 7 é ESM: importação dinâmica preserva este aplicativo CommonJS.
-var makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion;
+var makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion;
 var getAggregateVotesInPollMessage, decryptPollVote, normalizeMessageContent;
 const QRCode = require("qrcode");
 const pino = require("pino");
@@ -625,7 +625,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v36-novo-aparelho";
+const BOT_REVISION = "v37-baileys-702";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -877,13 +877,15 @@ async function startBot() {
   if (!makeWASocket) {
     ({
       default: makeWASocket, useMultiFileAuthState, DisconnectReason,
-      fetchLatestBaileysVersion, getAggregateVotesInPollMessage,
+      fetchLatestBaileysVersion, fetchLatestWaWebVersion, getAggregateVotesInPollMessage,
       decryptPollVote, normalizeMessageContent
     } = await import("@whiskeysockets/baileys"));
   }
   pendingNotificationsReceived = false;
   var auth = await useMultiFileAuthState(AUTH_DIR);
-  var ver = await fetchLatestBaileysVersion();
+  var ver = { version: undefined };
+  try { if (fetchLatestWaWebVersion) ver = await fetchLatestWaWebVersion(); } catch (e) { console.error("[VERSAO] WA Web:", e.message); }
+  if (!ver || !ver.version) { try { ver = await fetchLatestBaileysVersion(); } catch (e) { ver = { version: undefined }; } }
 
   sock = makeWASocket({
     version: ver.version, auth: auth.state, printQRInTerminal: false,
