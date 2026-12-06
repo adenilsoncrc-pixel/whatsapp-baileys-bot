@@ -625,7 +625,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v35-vigia-reconexao";
+const BOT_REVISION = "v36-novo-aparelho";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -843,6 +843,16 @@ function isFlood(from) {
 // ========== BOT ==========
 var lastDisconnectCode = null, lastDisconnectAt = null, reconnectAttempts = 0, notConnectedSince = Date.now();
 var startPending = false;
+// Limpa o conteúdo da sessão sem remover a pasta (ela é o ponto de montagem do disco no Render).
+function clearAuthDir() {
+  try {
+    if (!fs.existsSync(AUTH_DIR)) return;
+    fs.readdirSync(AUTH_DIR).forEach(function(f) {
+      try { fs.rmSync(path.join(AUTH_DIR, f), { recursive: true, force: true }); }
+      catch (e) { console.error("[SESSAO] Falha ao remover", f, e.message); }
+    });
+  } catch (e) { console.error("[SESSAO] Falha ao limpar sessão:", e.message); }
+}
 function safeStartBot(delayMs) {
   if (startPending) return;
   startPending = true;
@@ -942,7 +952,7 @@ async function startBot() {
       console.log("[CONEXAO] Fechada. Código:", sc);
       if (thisSocket !== sock) return;
       if (sc !== DisconnectReason.loggedOut) { safeStartBot(5000); }
-      else { if (fs.existsSync(AUTH_DIR)) fs.rmSync(AUTH_DIR, { recursive: true }); latestQR = null; safeStartBot(3000); }
+      else { clearAuthDir(); latestQR = null; safeStartBot(3000); }
     }
     if (u.connection === "open") {
       connectionStatus = "connected";
