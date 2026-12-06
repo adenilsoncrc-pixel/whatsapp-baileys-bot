@@ -625,7 +625,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v37-baileys-702";
+const BOT_REVISION = "v38-correcao-pareamento";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -663,6 +663,15 @@ function isHumanMessage(message) {
 }
 var lastAdminPacket = null;
 var connectionDiagnostics = [];
+
+// O QR tem o formato ref,noise,identity,adv,plataforma; garante o segredo ADV atual.
+function withCurrentAdv(qr, creds) {
+  try {
+    var parts = String(qr).split(",");
+    if (parts.length >= 5 && creds && creds.advSecretKey) parts[3] = creds.advSecretKey;
+    return parts.join(",");
+  } catch (e) { return qr; }
+}
 
 function recordConnectionDiagnostic(type) {
   connectionDiagnostics.push({ at: new Date().toISOString(), type: type });
@@ -943,10 +952,27 @@ async function startBot() {
 
   sock.ev.on("creds.update", auth.saveCreds);
 
+  // Correção do pareamento (Baileys PR #2765): desde jul/2026 o WhatsApp envia
+  // companion_reg_refresh após a leitura do QR e exige um novo segredo ADV.
+  if (sock.ws && typeof sock.ws.on === "function") {
+    sock.ws.on("CB:notification,type:companion_reg_refresh", function(node) {
+      try {
+        var kids = Array.isArray(node && node.content) ? node.content : [];
+        var ok = kids.some(function(k) { return k && (k.tag === "companion_reg_refresh" || k.tag === "pair-device-rotate-qr"); });
+        if (!ok || auth.state.creds.me) { recordConnectionDiagnostic("renovacao_pareamento_ignorada"); return; }
+        auth.state.creds.advSecretKey = require("crypto").randomBytes(32).toString("base64");
+        sock.ev.emit("creds.update", { advSecretKey: auth.state.creds.advSecretKey });
+        if (latestQR) latestQR = withCurrentAdv(latestQR, auth.state.creds);
+        recordConnectionDiagnostic("renovacao_pareamento_aplicada");
+        console.log("[PAREAMENTO] Segredo ADV renovado a pedido do WhatsApp.");
+      } catch (e) { console.error("[PAREAMENTO] Falha na renovação:", e.message); }
+    });
+  }
+
   var thisSocket = sock;
   sock.ev.on("connection.update", function(u) {
     if (u.receivedPendingNotifications) pendingNotificationsReceived = true;
-    if (u.qr) { latestQR = u.qr; connectionStatus = "waiting_qr"; }
+    if (u.qr) { latestQR = withCurrentAdv(u.qr, auth.state.creds); connectionStatus = "waiting_qr"; }
     if (u.connection === "close") {
       connectionStatus = "disconnected";
       var sc = u.lastDisconnect && u.lastDisconnect.error && u.lastDisconnect.error.output ? u.lastDisconnect.error.output.statusCode : null;
