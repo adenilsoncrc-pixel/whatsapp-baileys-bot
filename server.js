@@ -625,7 +625,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v38-correcao-pareamento";
+const BOT_REVISION = "v39-bloqueio-84158962";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -798,6 +798,10 @@ const IGNORED_CONTACTS = new Set([
   "5537915808260@s.whatsapp.net",
   "553791580826@s.whatsapp.net",
   "5537991580826@s.whatsapp.net",
+
+  // +55 37 8415-8962 (sem resposta automática, pedido de 07/12/2026)
+  "553784158962@s.whatsapp.net",
+  "5537984158962@s.whatsapp.net",
 ]);
 
 // Numeros base (so digitos) para verificacao redundante - qualquer variante fica bloqueada
@@ -806,6 +810,7 @@ const IGNORED_NUMBERS_BASE = [
   "553784146646", "5537984146646",           // Juliana
   "553784264128", "5537984264128",           // Gabriella
   "553791580826", "5537915808260", "5537991580826", // ALIF
+  "553784158962", "5537984158962",           // +55 37 8415-8962
 ];
 function isIgnoredJid(jid) {
   // Remove o identificador de dispositivo sem alterar a identidade do contato.
