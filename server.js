@@ -625,7 +625,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v39-bloqueio-84158962";
+const BOT_REVISION = "v40-fila-destravada";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -879,6 +879,21 @@ function safeStartBot(delayMs) {
     });
   }, delayMs || 0);
 }
+var rawCountAtLastEvent = 0;
+// Vigia de fila: pacotes chegando sem eventos de mensagem por 4 min indicam fila travada; força reconexão.
+setInterval(function() {
+  try {
+    if (connectionStatus !== "connected" || !lastRawMessageAt || !sock) return;
+    var raw = Date.parse(lastRawMessageAt), evt = Date.parse(lastMessageEventAt || connectionOpenedAt || 0);
+    if (rawMessageCount - rawCountAtLastEvent >= 3 && raw - evt > 4 * 60 * 1000 && Date.now() - evt > 4 * 60 * 1000) {
+      rawCountAtLastEvent = rawMessageCount;
+      console.error("[VIGIA] Fila de mensagens travada. Reconectando.");
+      recordConnectionDiagnostic("fila_travada_reconectando");
+      lastMessageEventAt = new Date().toISOString();
+      try { sock.end(new Error("fila travada")); } catch (e) { process.exit(1); }
+    }
+  } catch (e) {}
+}, 60000);
 // Vigia: se ficar desconectado (sem QR pendente) por mais de 10 min, reinicia o processo; o Render sobe de novo.
 setInterval(function() {
   if (connectionStatus === "connected" || connectionStatus === "waiting_qr") { notConnectedSince = Date.now(); return; }
@@ -904,7 +919,7 @@ async function startBot() {
   sock = makeWASocket({
     version: ver.version, auth: auth.state, printQRInTerminal: false,
     logger: makeDiagnosticLogger(), browser: ["Ubuntu", "Chrome", "120.0.0.0"],
-    connectTimeoutMs: 60000, defaultQueryTimeoutMs: 0, keepAliveIntervalMs: 30000, markOnlineOnConnect: true,
+    connectTimeoutMs: 60000, defaultQueryTimeoutMs: 60000, keepAliveIntervalMs: 30000, markOnlineOnConnect: true,
     syncFullHistory: false,
     getMessage: getCachedMessage,
     // Este bot só atende mensagens novas; não deve aguardar importação de histórico.
@@ -1027,6 +1042,7 @@ async function startBot() {
 
   sock.ev.on("messages.upsert", async function(ev) {
     lastMessageEventAt = new Date().toISOString();
+    rawCountAtLastEvent = rawMessageCount;
     messageEventCount += (ev.messages || []).length;
     // DEBUG: log APENAS mensagens diretas de pessoas (nao grupo, nao newsletter, nao fromMe, nao protocolo)
     try {
@@ -1057,7 +1073,9 @@ async function startBot() {
       if (LAST_MESSAGES.length > 100) LAST_MESSAGES = LAST_MESSAGES.slice(-100);
     } catch(e) { console.log("[debug-log] " + e.message); }
 
-    if (ev.type !== "notify") return;
+    // Mensagens retidas por travamento chegam como "append" na reconexão; atende as recentes.
+    var isAppend = ev.type === "append";
+    if (ev.type !== "notify" && !isAppend) return;
     for (var i = 0; i < ev.messages.length; i++) {
       var msg = ev.messages[i];
       if (!isAllowedIncomingKey(msg.key)) continue;
@@ -1065,7 +1083,8 @@ async function startBot() {
       if (!msg.message) continue;
       msg.message = normalizeMessageContent(msg.message) || msg.message;
       // Descarta histórico antes de comandos e pausa humana, inclusive após recuperar buffer.
-      if (msg.messageTimestamp && (Date.now() / 1000 - Number(msg.messageTimestamp)) > 60) continue;
+      if (msg.messageTimestamp && (Date.now() / 1000 - Number(msg.messageTimestamp)) > (isAppend ? 1800 : 60)) continue;
+      if (isAppend && (msg.key.fromMe || /@(g\.us|newsletter|broadcast)$/.test(msg.key.remoteJid || ""))) continue;
       // Voto de enquete chega em messages.upsert como pollUpdateMessage
       try {
         var pollUpdateMsg = msg.message && msg.message.pollUpdateMessage;
