@@ -126,8 +126,8 @@ async function enviarEnqueteAutomatica(tipoTemplate, filtroPago) {
         };
       }
       enviados++;
-      console.log("[ENQUETE " + tipoTemplate + "] enviada para " + cli.nome);
-    } catch (e) { falhas++; console.log("[ENQUETE " + tipoTemplate + "] FALHA " + cli.nome + ": " + e.message); }
+      console.log("Evento de atendimento.");
+    } catch (e) { falhas++; console.log("Falha de envio."); }
     if (i < clientes.length-1) await new Promise(function(r){ setTimeout(r, 25000 + Math.random()*15000); });
   }
   schedulerLog.push({ hora: new Date().toISOString(), tipo: tipoTemplate+"_ENQUETE", enviados: enviados, pulados: pulados, falhas: falhas });
@@ -160,7 +160,7 @@ function processarVotoEnquete(pollId, votoIndex, clientJid) {
     cli.ultima_resposta_enquete = { tipo: enq.tipo, resposta: opcao, em: enq.respondidoEm };
     salvarClientes(dados);
   }
-  console.log("[ENQUETE-VOTO] " + enq.nome + " respondeu: " + opcao);
+  console.log("Evento de atendimento.");
 }
 
 async function enviarLembreteAutomatico(tipoTemplate, filtroPago) {
@@ -189,8 +189,8 @@ async function enviarLembreteAutomatico(tipoTemplate, filtroPago) {
     try {
       await sock.sendMessage(cli.numero + "@s.whatsapp.net", { text: texto });
       enviados++;
-      console.log("[SCHED " + tipoTemplate + "] enviado " + cli.nome);
-    } catch (e) { falhas++; console.log("[SCHED " + tipoTemplate + "] FALHA " + cli.nome + ": " + e.message); }
+      console.log("Evento de atendimento.");
+    } catch (e) { falhas++; console.log("Falha de envio."); }
     if (i < clientes.length-1) await new Promise(function(r){ setTimeout(r, 25000 + Math.random()*15000); });
   }
   schedulerLog.push({ hora: new Date().toISOString(), tipo: tipoTemplate, enviados: enviados, pulados: pulados, falhas: falhas });
@@ -270,11 +270,11 @@ async function dispararBroadcast(mensagem, senha) {
       try {
         await sock.sendMessage(jid, { text: texto });
         broadcastStatus.sent++;
-        console.log("[BROADCAST] enviado para " + cli.nome + " (" + cli.numero + ")");
+        console.log("Evento de atendimento.");
       } catch (e) {
         broadcastStatus.failed++;
         broadcastStatus.erros.push({ nome: cli.nome, erro: String(e && e.message || e) });
-        console.log("[BROADCAST] FALHA " + cli.nome + ": " + (e && e.message));
+        console.log("Falha de envio.");
       }
       if (i < clientes.length - 1) {
         var delay = 20000 + Math.floor(Math.random() * 20000);
@@ -602,6 +602,20 @@ function entrevistaInicial(c,s,texto,nome,intro) {
   const rotulos={assunto:"Assunto",tipo:"Tipo",base:"Situação",periodo:"Período",produto:"Entrega",cidade:"Município",estrutura:"Estrutura",regime:"Regime tributário",volume:"Quantidade",equipe:"Folha",modalidade:"Modalidade",faltantes:"Pendências",prazo:"Prazo"};
   return dizer(prefixo+"Resumo para conferir:\n"+Object.keys(rotulos).filter(k=>d[k]).map(k=>rotulos[k]+": "+d[k]).join("\n")+"\nEstá correto?");
 }
+const avisoPrivado="Adenilson Ribeiro é o responsável por este atendimento. Usamos os dados necessários para responder, avaliar o serviço e, se solicitado, preparar uma proposta. O pré-cadastro é opcional. O atendimento usa WhatsApp e hospedagem Render. O contexto temporário expira após 30 minutos de inatividade; mensagens, protocolos e a marca de entrevista têm armazenamento separado. A IA externa opcional (Groq) recebe apenas categorias predefinidas, não o texto da conversa. Para pedir acesso, correção ou exclusão, escreva seu pedido aqui. Não envie documentos para confirmar identidade agora.";
+function privacidade(s){
+  const t=removeAccents(s.toLowerCase()).trim();
+  if(/\b(?:acesso aos?|exclusao de|correcao de|remocao de|eliminacao de|copia dos|revogacao do consentimento)\b.{0,36}\b(?:dados|cadastro|informacoes)\b/.test(t))return "direito";
+  if(/^(?:sem ia|desativar ia|revog(?:o|ar) (?:o )?consentimento|nao autorizo (?:a )?ia)[.! ]*$/.test(t))return "local";
+  if(/\b(?:apagar|apague|excluir|exclua|eliminar|elimine|corrigir|corrija|acessar|consultar|portabilidade|acesso a|copia d[eo]|alterar|remover|retificar|quero ver|quero saber quais)\b.{0,46}\b(?:dados|cadastro|informacoes pessoais|historico|conversa)\b|\b(?:meus dados|meu cadastro)\b.{0,24}\b(?:apagados|corrigidos|excluidos)\b/.test(t))return "direito";
+  if(/\b(lgpd|privacidade|protecao de dados|uso dos meus dados|tratamento de dados|para que (?:usam|servem) meus dados)\b/.test(t))return "aviso";
+  return "";
+}
+function temaExterno(s,area){
+  const tema=["contabilidade","perícia contábil","imposto de renda","documentos e diligências","certidões","diligências administrativas","serviços contábeis ou administrativos"].includes(area)?area:"atendimento administrativo";
+  const tipo=/preco|caro|orcamento|valor|honorarios/.test(s)?"Explique como delimitar o escopo antes de uma proposta, sem indicar valores.":/prazo|demora|urgente/.test(s)?"Como esclarecer urgência sem prometer entrega?":/document|comprovante|arquivo/.test(s)?"Explique como organizar registros sem solicitar anexos.":/diferenca|como funciona|o que e/.test(s)?"Explique brevemente a finalidade deste serviço e pergunte qual ponto merece aprofundamento.":"Faça uma pergunta breve para esclarecer a necessidade, sem pedir dados pessoais.";
+  return {tema,tipo};
+}
 function triagem(id, texto, perfil, conhecido=false) {
   let c=perfis.get(id);
   if(!c || Date.now()-c.ts>1800000){
@@ -612,13 +626,23 @@ function triagem(id, texto, perfil, conhecido=false) {
   c.ts=Date.now();
   const primeira=c.turno++===0;
   const s=removeAccents(texto.trim().toLowerCase());
+  const lgpd=privacidade(s);
+  if(lgpd==="direito"){
+    perfis.delete(id);conversationHistory.delete(id);
+    return {res:"Recebi sua solicitação de privacidade para análise pessoal de Adenilson. A identidade deve ser conferida antes de qualquer acesso ou alteração. Não envie documentos aqui. Este aviso não confirma exclusão ou mudança de dados.",pausa:true};
+  }
+  if(lgpd==="aviso")return {res:avisoPrivado,pausa:false};
+  if(lgpd==="local"){
+    c.ia=false;delete c.pedirIA;conversationHistory.delete(id);
+    return {res:"Vamos seguir apenas com os roteiros locais, sem IA externa. Qual ponto deseja esclarecer?",pausa:false};
+  }
   const m=texto.trim().match(/^(?:me chamo|meu nome é|meu nome e|(?:pode )?me cham(?:e|ar) de|prefiro ser chamad[oa] de)([^,!.?]+)[,.!? ]*$/iu);
   const nome=nomeSeguro(m?m[1]:c.perguntou && !/^(pular|particular|orcamento|pessoal|outro|outros|preco|financeiro|contas|impostos|calculo|calculos|balanco|laudo|urgente|agendar|ola|boa|bom|humano|atendente|cliente|associacao|condominio|documentos|sim|nao)$/.test(s) && /^\p{L}{2,20}$/u.test(texto.trim())?texto:"",false);
   c.perguntou=false;
   if(nome)c.nome=nome;
   if(/nao (use|diga|me chame)|prefiro nao/.test(s)) c.nome="";
   const voc=c.nome?", "+c.nome:"";
-  const intro=primeira?"Olá"+voc+"! Sou o assistente virtual de Adenilson Ribeiro. ":nome?"Prazer"+voc+"! ":"";
+  const intro=primeira?"Olá"+voc+"! Sou o assistente virtual de Adenilson Ribeiro. Uso suas respostas para orientar o atendimento. Digite “privacidade” para saber mais. ":nome?"Prazer"+voc+"! ":"";
   const fixo=(res,pausa=false)=>({res:intro+res,pausa});
   if(/suicid|me matar|tirar minha vida|nao quero viver|risco de vida|me machucar/.test(s))return fixo("Sinto muito que esteja passando por isso. Em risco imediato, ligue para o SAMU (192) ou procure uma emergência agora. Se puder, fique com alguém de confiança.",true);
   if(c.cadastro && /^(nao quero (?:informar|fornecer|compartilhar|fazer o cadastro)|sem cadastro|pular tudo|depois|deixar para depois)\b/.test(s))return proximoPasso(c,"Sem problema. O cadastro fica para depois.");
@@ -631,6 +655,12 @@ function triagem(id, texto, perfil, conhecido=false) {
     return fixo("A qual serviço se refere o pedido de honorários? Basta descrever o trabalho, sem enviar documentos.");
   }
   if(perguntaRetorno(s))return fixo(prazoPessoal+" Esse é o prazo de resposta, não de entrega do serviço.");
+  if(c.pedirIA && /^(sim|autorizo|nao|nao autorizo)[!. ]*$/.test(s)){
+    c.ia=/^(sim|autorizo)/.test(s);
+    const assunto=c.pedirIA;delete c.pedirIA;
+    return {intro:"",ctx:c,area:assunto.tema,tema:assunto};
+  }
+  delete c.pedirIA;
   if(/^9$|\b(psicanali\w*|psicolog\w*|terapia|ansiedade|depressao|sofrimento|sessao|panico)\b/.test(s))return fixo("Agradeço a confiança. Para preservar sua privacidade, deixe os detalhes para a conversa pessoal com Adenilson. Se desejar agendar, indique apenas um horário de preferência.",true);
   if(/^(?:5|agendar|agendamento|(?:quero|preciso|gostaria de) (?:agendar|marcar)(?: (?:uma )?(?:consulta|conversa|reuniao|horario))?)[.! ]*$/.test(s)){
     c.agenda=true;
@@ -901,7 +931,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v50-honorarios-por-servico";
+const BOT_REVISION = "v51-privacidade";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1052,7 +1082,7 @@ async function botSend(to, content) {
   try {
     // SAFETY NET: NUNCA envia para contato bloqueado, mesmo se codigo tentar
     if (typeof isIgnoredJid === "function" && isIgnoredJid(to)) {
-      console.log("[BLOQUEIO-ENVIO] Tentativa de enviar para bloqueado " + to + " - CANCELADA");
+      console.log("Envio bloqueado.");
       return null;
     }
     var sent = await sock.sendMessage(to, content);
@@ -1257,7 +1287,7 @@ async function startBot() {
   sock.sendMessage = function(to, content, options) {
     try {
       if (isIgnoredJid(to)) {
-        console.log("[BLOQUEIO GLOBAL] Envio para " + to + " CANCELADO (contato protegido)");
+        console.log("Envio bloqueado.");
         return Promise.resolve(null);
       }
     } catch(e) {
@@ -1404,7 +1434,7 @@ async function startBot() {
               cli.ultima_resposta_enquete = { tipo: enq.tipo, resposta: opcaoTexto, em: enq.respondidoEm };
               salvarClientes(dados);
             }
-            console.log("[ENQUETE-VOTO] " + enq.nome + " -> " + opcaoTexto);
+            console.log("Evento de atendimento.");
           }
           continue;
         }
@@ -1418,7 +1448,7 @@ async function startBot() {
           var isAdminJid = ADMIN_JIDS.has(msg.key.remoteJid.replace(/:\d+(?=@)/, ""));
           if (!botSentMessages.has(msg.key.id) && !isAdminJid) {
             humanTakeover.set(msg.key.remoteJid, Date.now());
-            console.log("PAUSA HUMANA ativada: " + msg.key.remoteJid + " (2h)");
+            console.log("Evento de atendimento.");
           }
         }
         continue;
@@ -1437,6 +1467,7 @@ async function startBot() {
       var clean = (text || "").trim().toLowerCase();
       if (clean.startsWith("!")) clean = "!" + clean.substring(1).trim();
       var isAdmin = ADMIN_JIDS.has(from);
+      if(clean.startsWith("!sou_admin") || clean.startsWith("! sou_admin"))continue;
       if(exigeRevisao(text)){
         for(const chave of [from,msg.key.remoteJidAlt].filter(Boolean)){
           humanTakeover.set(chave,Date.now());
@@ -1449,22 +1480,9 @@ async function startBot() {
 
       // COMANDOS ADMIN (!) IGNORAM TODOS OS FILTROS - resposta garantida
       if (isBangCommand) {
-        // Auto-cadastro !sou_admin adr2026 - sempre processado
-        if (clean.startsWith("!sou_admin ")) {
-          var senhaSA = clean.replace(/^!sou_admin\s+/, "").trim();
-          if (senhaSA === "adr2026") {
-            ADMIN_JIDS.add(from);
-            humanTakeover.delete(from); // remove pausa humana ao virar admin
-            await botSend(from, { text: "\u2705 Voce agora e ADMIN. JID cadastrado: " + from + "\n\nComandos: !ignorar !designorar !ignorados !retomar !pausados" });
-          } else {
-            await botSend(from, { text: "Senha invalida." });
-          }
-          continue;
-        }
-
         // Demais comandos: precisa ser admin
         if (isAdmin) {
-          console.log("CMD-ADMIN: from=" + from + " clean=" + clean);
+          console.log("Evento de atendimento.");
           // limpa pausa humana ao usar qualquer comando admin
           humanTakeover.delete(from);
 
@@ -1506,7 +1524,7 @@ async function startBot() {
           }
         } else {
           // Comando ! de nao-admin: ignora silenciosamente
-          console.log("CMD-NAO-ADMIN ignorado: from=" + from + " clean=" + clean);
+          console.log("Evento de atendimento.");
           continue;
         }
       }
@@ -1515,8 +1533,8 @@ async function startBot() {
       if (wasSeen(msg.key.id)) continue;
       if (msg.messageTimestamp && (Date.now() / 1000 - msg.messageTimestamp) > 60) continue;
       const perfilAtivo=perfis.get(from);
-      if (!perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
-      if (isHumanTakeover(msg.key.remoteJid)) continue;
+      if (!privacidade(clean) && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
+      if (isHumanTakeover(msg.key.remoteJid) && !privacidade(clean)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
           await botSend(from,{text:"Olá! Sou o assistente virtual de Adenilson Ribeiro. Pode me dizer por escrito o assunto do contato, sem enviar dados pessoais? Se preferir falar diretamente com Adenilson, digite 6."});
@@ -1524,21 +1542,6 @@ async function startBot() {
         }
         continue;
       }
-      // Auto-cadastro de admin: !sou_admin <senha>
-      if (clean.startsWith("!sou_admin ") || clean.startsWith("! sou_admin ")) {
-        var s = clean.replace(/^!\s*sou_admin\s+/, "").trim();
-        if (s === "adr2026") {
-          ADMIN_JIDS.add(from);
-          await botSend(from, { text: "\u2705 Voce agora e ADMIN. JID cadastrado: " + from + "\n\nPode usar todos os comandos: !ignorar !designorar !ignorados !retomar !pausados" });
-          continue;
-        } else {
-          await botSend(from, { text: "Senha invalida." });
-          continue;
-        }
-      }
-      
-      // Log para debug de comandos admin
-      if (clean.startsWith("!")) { console.log("CMD: from=" + from + " clean=" + clean + " isAdmin=" + isAdmin); }
       var isAdminCmd = isAdmin && clean.startsWith("!");
 
       // Ignorar contatos da lista (parceiros, família, etc.) — exceto comandos admin
@@ -1707,10 +1710,16 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
       const rota = triagem(from,text,msg.pushName,registro.conhecido);
       if(rota.concluida || (perfis.get(from)?.balanco?.fim && perfis.get(from)?.cadastro))concluirEntrevista(registro.marcas);
       let saida = rota.res;
+      if (!saida && GROQ_API_KEY && rota.ctx.ia===undefined) {
+        rota.ctx.pedirIA=temaExterno(clean,rota.area);
+        saida=rota.intro+"Posso usar a IA externa da Groq para auxiliar nesta conversa? Envio apenas o tema e uma instrução genérica, sem o texto original. Responda sim ou não. Para desativar, digite “sem IA”.";
+        lastResponse.delete(from);
+      }
       if (!saida) {
         try {
-          if (!GROQ_API_KEY) throw Error("IA indisponível");
-          const r = (await askAI(text,from,rota.area)).trim();
+          if (!GROQ_API_KEY || rota.ctx.ia!==true) throw Error("Atendimento local");
+          const tema=rota.tema||temaExterno(clean,rota.area);
+          const r = (await askAI(tema.tipo,from,tema.tema)).trim();
           if (!r || /^PESSOAL[.! ]*$|R\$|garantimos|desconto|https?:|asa norte|\b(?:reais|centavos)\b|\d\s*%/i.test(r) || isLegalTopic(r)) throw Error("Manual");
           saida = rota.intro+(/\b(?:respond\w*|retorn\w*|entrar[aá]? em contato|resposta pessoal)\b.{0,70}\b(?:hoje|amanh[aã]|breve|imediatamente|minutos|horas|dias|\d+\s*h)\b/i.test(r)?prazoPessoal:r);
         } catch (e) {
@@ -1729,7 +1738,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
         conversationHistory.delete(from);
         perfis.delete(from);
       }
-      if (!isHumanTakeover(from) || rota.pausa) {
+      if (!isHumanTakeover(from) || rota.pausa || privacidade(clean)) {
         const enviada=await botSend(from,{text:saida});
         if(enviada && rota.encerrado)encerrarSemRepasse(from);
       }
@@ -1740,6 +1749,14 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
 // ========== HTTP ==========
 http.createServer(async function(req, res) {
   var url = new URL(req.url, "http://localhost:" + PORT);
+  res.setHeader("Cache-Control","no-store");
+  if (url.pathname!=="/health" && url.pathname!=="/webhook"){
+    const chave=process.env.ADR_ADMIN_TOKEN;
+    if(!chave || chave.length<32 || req.headers.authorization!=="Bearer "+chave){
+      res.writeHead(403,{"Content-Type":"text/plain; charset=utf-8"});
+      return res.end("Acesso reservado.");
+    }
+  }
   if (url.pathname === "/" || url.pathname === "/qr") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     if (connectionStatus === "connected") {
@@ -1770,8 +1787,6 @@ http.createServer(async function(req, res) {
       startup_buffer_recoveries: startupBufferRecoveries,
       pending_notifications_received: pendingNotificationsReceived,
       key_recovery_status: keyRecoveryStatus,
-      last_admin_packet: lastAdminPacket,
-      connection_diagnostics: connectionDiagnostics,
       baileys_version: require("@whiskeysockets/baileys/package.json").version
     }));
   }
