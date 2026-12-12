@@ -626,9 +626,28 @@ function triagem(id, texto, perfil, conhecido=false) {
     if(/^(sim|isso|perfeito|ok|esclareceu|claro|tudo certo)[,.! ]*(?:obrigad[oa])?[!. ]*$/.test(s))return resolverNoBot("Ótimo"+voc+". Se surgir outra dúvida, pode escrever por aqui.");
     if(/^nao[!. ]*$/.test(s))return fixo("Qual parte ainda não ficou clara?");
   }
+  if(/\b(asa norte|tabela de precos|tabela de honorarios|tabela interna)\b/.test(s))return fixo("A proposta é individual e considera o serviço, o volume e a complexidade. Não forneço tabelas internas nem comparações com terceiros.");
   if(c.decisao){
     if(/^(?:nao|nao precisa|so isso|encerrar por aqui|agora nao|depois|nada mais)[!. ]*$/.test(s))return resolverNoBot("Tudo certo. Não foi solicitada uma proposta.");
-    if(/^(?:(?:sim|por favor)[, ]+)?(?:(?:quero|solicito|gostaria de|pode|preciso de) )?(?:(?:solicitar|receber|pedir|enviar) )?(?:(?:uma|um|a|o) )?(?:proposta|contratar|orcamento|avaliacao pessoal)(?: comercial| de honorarios)?(?:,? por favor)?[!. ]*$/.test(s))return fixo("O pedido de proposta fica para avaliação de Adenilson com base no resumo desta conversa. Ainda não há contratação. "+prazoPessoal,true);
+    const proposta=/^(?:(?:sim|por favor)[, ]+)?(?:(?:quero|solicito|gostaria de|pode|preciso de) )?(?:(?:solicitar|receber|pedir|enviar) )?(?:(?:uma|um|a|o) )?(?:proposta|contratar|orcamento|avaliacao pessoal)(?: comercial| de honorarios)?(?:,? por favor)?[!. ]*$/.test(s);
+    const avaliar=()=>fixo("O pedido de proposta fica para avaliação de Adenilson com base no resumo desta conversa. Ainda não há contratação. "+prazoPessoal,true);
+    if(proposta && !c.cotacao && c.balanco && /empresa|ltda|sociedade|companhia|mei\b/i.test(c.balanco.dados.entidade)){
+      c.cotacao=true;
+      return fixo("É um balanço de abertura, um levantamento patrimonial do exercício ou a revisão de um balanço pronto? Se não souber, responda “pular”.");
+    }
+    if(c.cotacao){
+      if(/pular|nao sei|prefiro nao|sem informar|nao quero informar/.test(s))return avaliar();
+      if(!c.faixa){
+        if(/abertura|revisao|revisar|pronto/.test(s))return avaliar();
+        if(!/patrimonial|levantamento|exercicio|anual/.test(s))return fixo("Pode responder “abertura”, “levantamento”, “revisão” ou “pular”. O valor depende da análise profissional.");
+        c.faixa=true;
+        return fixo("Se quiser, indique só a faixa aproximada de faturamento bruto do exercício, em milhares ou milhões de reais. Não envie comprovantes nem dados bancários. Pode responder “pular”.");
+      }
+      if(/@|https?:|(?:\d[. /-]?){11}/.test(s))return fixo("Não preciso de identificadores. Informe apenas uma faixa aproximada ou escreva “pular”.");
+      if(!/\d|mil|milhao|milhoes|sem movimento|sem faturamento|zero/.test(s))return fixo("Basta uma faixa aproximada ou a resposta “pular”.");
+      return avaliar();
+    }
+    if(proposta)return avaliar();
     if(/^(?:sim|ok|pode|confirmo)[!. ]*$/.test(s))return fixo("Para evitar um pedido por engano, escolha: proposta, dúvida ou encerrar.");
     if(/^(?:outra duvida|duvida|tenho uma duvida|esclarecer outra duvida)[!. ]*$/.test(s))return fixo("Qual ponto você quer esclarecer?");
     if(/\b(?:caro|preco|valor|desconto)\b/.test(s))return fixo("Os honorários dependem do volume de trabalho e do que já está organizado. A questão é o orçamento disponível ou o que está incluído?");
@@ -854,7 +873,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v48-resolucao";
+const BOT_REVISION = "v49-escopo-honorarios";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1664,7 +1683,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
         try {
           if (!GROQ_API_KEY) throw Error("IA indisponível");
           const r = (await askAI(text,from,rota.area)).trim();
-          if (!r || /^PESSOAL[.! ]*$|R\$|garantimos|desconto|https?:/i.test(r) || isLegalTopic(r)) throw Error("Manual");
+          if (!r || /^PESSOAL[.! ]*$|R\$|garantimos|desconto|https?:|asa norte|\b(?:reais|centavos)\b|\d\s*%/i.test(r) || isLegalTopic(r)) throw Error("Manual");
           saida = rota.intro+(/\b(?:respond\w*|retorn\w*|entrar[aá]? em contato|resposta pessoal)\b.{0,70}\b(?:hoje|amanh[aã]|breve|imediatamente|minutos|horas|dias|\d+\s*h)\b/i.test(r)?prazoPessoal:r);
         } catch (e) {
           if(e.message==="Manual"){saida=rota.intro+pessoal;rota.pausa=true;}
