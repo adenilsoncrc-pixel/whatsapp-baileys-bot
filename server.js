@@ -415,16 +415,23 @@ function triagem(id, texto, perfil) {
   const intro=primeira?"Olá"+voc+"! Sou o assistente virtual de Adenilson Ribeiro. ":nome?"Prazer"+voc+"! ":"";
   const fixo=(res,pausa=false)=>({res:intro+res,pausa});
   if(/suicid|me matar|tirar minha vida|nao quero viver|risco de vida|me machucar/.test(s))return fixo("Sinto muito que esteja passando por isso. Em risco imediato, ligue para o SAMU (192) ou procure uma emergência agora. Se puder, fique com alguém de confiança.",true);
+  if(c.cadastro && /^(nao quero (?:informar|fornecer|compartilhar|fazer o cadastro)|prefiro falar pessoalmente|sem cadastro|pular tudo|depois|deixar para depois)\b/.test(s))return fixo("Sem problema. O cadastro fica para depois. "+pessoal,true);
   if(/^(pare|sair|nao tenho interesse|nao quero(?! (?:pagar|gastar|trocar|enviar|mandar|passar))|nao insista|nao me mande|nao envie|nao me envie|nao me contate)\b/.test(s))return {res:"Entendido. Não vou insistir.",pausa:true};
   if(isLegalTopic(s)||/^(6|8)$|\b(atendente|humano|falar com (?:o )?adenilson)\b/.test(s))return fixo(pessoal,true);
   if(/^9$|\b(psicanali\w*|psicolog\w*|terapia|ansiedade|depressao|sofrimento|sessao|panico)\b/.test(s))return fixo("Agradeço a confiança. Para preservar sua privacidade, deixe os detalhes para a conversa pessoal com Adenilson. Se desejar agendar, indique apenas um horário de preferência.",true);
   if(/^(5|agendar|agendamento)$/.test(s))return fixo("Qual dia e horário você prefere? Adenilson fará a confirmação pessoalmente.",true);
   if(/(?:quero|prefiro|preciso|posso) (?:falar|conversar) (?:diretamente )?com (?:o |ele\b|voce\b)|chame (?:o )?adenilson/.test(s) && /adenilson|com ele|com voce/.test(s))return fixo(pessoal,true);
+  if(c.cadastro)return cadastroEmpresa(c,s);
   if(/balancos?|balancete|prestacao de contas|demonstracoes contabeis|escrituracao|\bdre\b/.test(s) && !c.balanco){
     c.balanco={dados:{}}; c.area="contabilidade"; conversationHistory.delete(id);
   }
   if(c.balanco && !/^(obrigad[oa]|valeu|vou pensar|depois eu vejo|agradeco)[.! ]*$/.test(s)){
     if(/\d{6,}|@|https?:|(?:\d[. -]?){9}/.test(s))return fixo("Não preciso de identificadores ou documentos agora. Pode descrever a situação sem dados pessoais?");
+    if(c.balanco.fim && /^(?:sim[, ]*)?(?:esta correto|esta certa|esta certo|correto|correta|confirmo|tudo certo|isso mesmo|isso|perfeito|ok|pode|pode prosseguir|pode encaminhar|sim)[!. ]*$/.test(s)){
+      c.cadastro={recebidos:[],pendentes:[]};
+      conversationHistory.delete(id);
+      return fixo("Obrigado pela confirmação"+voc+". Posso adiantar o cadastro da entidade para análise, eventual contratação e faturamento? É opcional. Os dados ficarão nesta conversa. Não envie CPF, senhas ou cópias de documentos. Responda sim ou não.");
+    }
     const passo=conversarBalanco(c.balanco,s,primeira?"":voc,texto.trim());
     return fixo(passo.texto,passo.pausa);
   }
@@ -446,6 +453,49 @@ function triagem(id, texto, perfil) {
   }
   return {intro,area:c.area,ctx:c};
 }
+// Os valores já ficam na conversa do WhatsApp. Não duplicar no histórico da IA.
+function cadastroEmpresa(c,s) {
+  const a=c.cadastro;
+  const empresa=/empresa|sociedade|ltda|companhia/i.test(c.balanco.dados.entidade);
+  const etapas=[
+    ["razão social","Qual é a razão social completa da entidade?"],
+    ["CNPJ","Qual é o CNPJ da entidade?"],
+    ["endereço da sede","Qual é o endereço da sede, com número, município, UF e CEP?"],
+    ["e-mail","Qual é o e-mail profissional para a proposta e o faturamento?"],
+    ["representante","Quem está autorizado a assinar pela entidade? Basta o nome e a função."],
+    ...(empresa?[["sócios signatários","Há outros sócios que também precisam assinar? Se houver, informe apenas os nomes. Caso contrário, responda “não”."]]:[]),
+    ["notas fiscais","As notas fiscais de entrada e saída do período estão disponíveis? Basta informar se estão completas, parciais ou indisponíveis e, se souber, o volume aproximado. Não envie os arquivos agora."],
+    ["faturamento","A nota fiscal do serviço deverá ser emitida para a mesma entidade, com o endereço e o e-mail informados? Se houver diferença, indique apenas o que muda para conferência."]
+  ];
+  const fim=()=>({res:"Pré-cadastro para conferência. Informações recebidas: "+(a.recebidos.join(", ")||"nenhuma")+". Pendências: "+(a.pendentes.join(", ")||"nenhuma indicada")+". Adenilson verificará os dados e o escopo antes de propor honorários. Ainda não há contratação.",pausa:true});
+  if(a.i===undefined){
+    if(/^(nao|agora nao|depois|prefiro nao|pular)[.! ]*$/.test(s))return {res:"Tudo bem, o cadastro fica para depois. "+pessoal,pausa:true};
+    if(!/^(sim|pode|claro|ok|autorizo|pode sim|sim, pode|vamos|quero)[!. ]*$/.test(s))return {res:"O pré-cadastro é opcional e serve para preparar a análise e a proposta. Quer continuar? Responda sim ou não."};
+    a.i=0;
+    return {res:"Você pode responder “pular” em qualquer etapa ou “depois” para encerrar o cadastro. "+etapas[0][1]};
+  }
+  const [campo,pergunta]=etapas[a.i];
+  const repetir=()=>({res:pergunta+" Se preferir, responda “pular”."});
+  if(/^(pular|nao sei|nao tenho|nao se aplica|prefiro nao|a confirmar|nao tenho agora|nao quero enviar)[!. ]*$/.test(s))a.pendentes.push(campo);
+  else {
+    if(/senha|certificado digital|\bcpf\b|chave privada/.test(s))return {res:"Não envie credenciais ou dados pessoais de identificação. "+pergunta};
+    if(!s || s.includes("?") || /^(ok|obrigad[oa]|oi|ola|bom dia|boa tarde|boa noite)[!. ]*$/.test(s))return repetir();
+    if(campo==="CNPJ"){
+      const n=s.replace(/^cnpj\s*:?\s*/,"").replace(/[.\s/-]/g,"");
+      if(!/^[a-z0-9]{12}\d{2}$/.test(n)||/^(.)\1+$/.test(n))return repetir();
+    }else if(campo==="e-mail"){
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))return repetir();
+    }else if(campo==="endereço da sede"){
+      if(!/\b\d{5}[- ]?\d{3}\b/.test(s)||!/[a-z]{3}/.test(s))return repetir();
+    }else if(campo==="razão social"||campo==="representante"){
+      if(!/[a-z]{2}/.test(s)||/^(sim|nao|pode|correto)[.! ]*$/.test(s)||/\d{6}|@/.test(s))return repetir();
+    }else if(campo==="sócios signatários" && /^sim[.! ]*$/.test(s))return repetir();
+    if(campo==="faturamento" && /^nao\b/.test(s))a.pendentes.push("diferenças de faturamento");
+    a.recebidos.push(campo);
+  }
+  a.i++;
+  return a.i===etapas.length?fim():{res:etapas[a.i][1]};
+}
 function conversarBalanco(b,s,voc,original) {
   const d=b.dados;
   const perguntas={
@@ -464,7 +514,6 @@ function conversarBalanco(b,s,voc,original) {
   if(!b.iniciado){b.perguntas=perguntas;b.iniciado=true;}
   const q=b.perguntas;
   const resposta=(texto,pausa=false)=>({texto,pausa});
-  if(b.fim && /^(sim|pode|correto|isso|ok|confirmo|pode encaminhar|tudo certo)[!. ]*$/.test(s))return resposta(pessoal,true);
   if(b.fim && /^(nao|errado|corrigir)[!. ]*$/.test(s))return resposta("Qual informação você gostaria de corrigir?");
   const ref=(trecho)=>{const i=s.indexOf(trecho);return i<0?trecho:original.slice(i,i+trecho.length);};
   if(b.fim){
@@ -500,6 +549,14 @@ function conversarBalanco(b,s,voc,original) {
     else if(/^(sim|nao)[.! ]*$/.test(s) && antes==="registros")return resposta("Só para confirmar: os lançamentos já estão feitos ou ainda precisam ser organizados?");
     else if(/^(sim|nao)[.! ]*$/.test(s) && antes==="exigencias" && s.startsWith("sim"))return resposta("Qual demonstrativo ou modelo foi solicitado?");
     else if(!/^sim[.! ]*$/.test(s))d[antes]=original.slice(0,90);
+  }
+  if(d.periodo && /^(?:um ano|1 ano|anual|ano todo|12 meses|doze meses)[.! ]*$/i.test(d.periodo)){
+    delete d.periodo;b.fim=false;b.atual="periodo";
+    return resposta("Qual é o ano de referência desse balanço? Se não for um ano civil, informe o início e o fim do período.");
+  }
+  if(d.prazo && /^(?:(?:ate|prazo|antes de|entregar em) )?(?:o )?(?:dia )?\d{1,2}(?:[/. -]\d{1,2}| de [a-z]+)?[.! ]*$/i.test(removeAccents(d.prazo)) && !/ dias?$/i.test(d.prazo)){
+    delete d.prazo;b.fim=false;b.atual="prazo";
+    return resposta("Qual é a data completa de entrega, com dia, mês e ano?");
   }
   b.vistos=Object.keys(d);
   const proximo=Object.keys(q).find(k=>!d[k]);
@@ -582,7 +639,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v44-dialogo-inicial";
+const BOT_REVISION = "v45-pre-cadastro";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -1162,7 +1219,7 @@ async function startBot() {
       // ===== FILTROS NORMAIS (apenas para mensagens nao-admin) =====
       if (wasSeen(msg.key.id)) continue;
       if (msg.messageTimestamp && (Date.now() / 1000 - msg.messageTimestamp) > 60) continue;
-      if (isFlood(msg.key.remoteJid)) continue;
+      if (!perfis.get(msg.key.remoteJid)?.cadastro && isFlood(msg.key.remoteJid)) continue;
       if (isHumanTakeover(msg.key.remoteJid)) continue;
       if (!text) continue;
       // Auto-cadastro de admin: !sou_admin <senha>
