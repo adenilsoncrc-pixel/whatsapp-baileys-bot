@@ -102,7 +102,7 @@ async function enviarEnqueteAutomatica(tipoTemplate, filtroPago) {
       // 1) Envia aviso de que a mensagem eh automatica ANTES da enquete
       var avisoAuto = "\uD83E\uDD16 *Mensagem automatica do sistema ADR Contabil*\n\nOla " + (cli.nome || "") + "! Este eh um lembrete automatico.\n\nResponda clicando em uma das opcoes da enquete abaixo \u2B07\uFE0F\n\n_Nao precisa digitar nada - basta tocar na op\u00e7\u00e3o desejada._\n_Se precisar falar comigo, envie *0* que chamo o Adenilson._";
       try {
-        await sock.sendMessage(jid, { text: avisoAuto });
+        await botSend(jid, { text: avisoAuto });
         await new Promise(function(r){ setTimeout(r, 2000); });
       } catch(eA) { console.log("[ENQUETE aviso] falha:", eA.message); }
       // 2) Envia a enquete propriamente dita
@@ -187,8 +187,9 @@ async function enviarLembreteAutomatico(tipoTemplate, filtroPago) {
       .replace(/\{ano\}/g, data.ano)
       .replace(/\{diaSemana20\}/g, diaSemana20);
     try {
-      await sock.sendMessage(cli.numero + "@s.whatsapp.net", { text: texto });
-      enviados++;
+      const entrega=await botSend(cli.numero + "@s.whatsapp.net", { text: texto });
+      if(entrega?.key?.id)enviados++;
+      else pulados++;
       console.log("Evento de atendimento.");
     } catch (e) { falhas++; console.log("Falha de envio."); }
     if (i < clientes.length-1) await new Promise(function(r){ setTimeout(r, 25000 + Math.random()*15000); });
@@ -1063,7 +1064,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v53-agenda-retorno";
+const BOT_REVISION = "v54-antiduplicidade";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1210,15 +1211,34 @@ function removeAccents(str) {
 }
 
 // ========== ENVIO SEGURO (rastreia mensagens do bot) ==========
-async function botSend(to, content) {
+const ultimosEnvios=new Map(), enviosEmCurso=new Set();
+const janelaRepeticao=90000;
+function assinaturaEnvio(to,texto){
+  return criptoEntrevista.createHash("sha256").update(to+"\0"+texto.normalize("NFC").trim().replace(/\s+/gu," ").toLowerCase()).digest("hex");
+}
+setInterval(()=>{
+  const agora=Date.now();
+  for(const [jid,e] of ultimosEnvios)if(agora-e.ts>=janelaRepeticao)ultimosEnvios.delete(jid);
+},90000).unref();
+async function botSend(to, content, manual=false) {
+  let reserva,contato;
   try {
     // SAFETY NET: NUNCA envia para contato bloqueado, mesmo se codigo tentar
     if (typeof isIgnoredJid === "function" && isIgnoredJid(to)) {
       console.log("Envio bloqueado.");
       return null;
     }
+    if(!manual && typeof content?.text==="string" && content.text.trim()){
+      contato=to.replace(/:\d+(?=@)/,"");
+      const hash=assinaturaEnvio(contato,content.text);
+      const ultimo=ultimosEnvios.get(contato);
+      if(enviosEmCurso.has(hash) || (ultimo?.hash===hash && Date.now()-ultimo.ts<janelaRepeticao))return null;
+      enviosEmCurso.add(hash);
+      reserva=hash;
+    }
     var sent = await sock.sendMessage(to, content);
     if (sent && sent.key && sent.key.id) {
+      if(reserva)ultimosEnvios.set(contato,{hash:reserva,ts:Date.now()});
       botSentMessages.add(sent.key.id);
       setTimeout(function() { botSentMessages.delete(sent.key.id); }, 120000);
     }
@@ -1226,6 +1246,8 @@ async function botSend(to, content) {
   } catch (e) {
     console.error("Erro envio:", e.message);
     return null;
+  } finally {
+    if(reserva)enviosEmCurso.delete(reserva);
   }
 }
 
@@ -1302,9 +1324,10 @@ function isAllowedIncomingKey(key) {
 // !ignorados — lista todos
 
 function wasSeen(id) {
+  if(!id)return false;
   if (processed.has(id)) return true;
   processed.add(id);
-  setTimeout(function() { processed.delete(id); }, 120000);
+  setTimeout(function() { processed.delete(id); }, 31*60000).unref();
   return false;
 }
 
@@ -1518,6 +1541,8 @@ async function startBot() {
       // Descarta histórico antes de comandos e pausa humana, inclusive após recuperar buffer.
       if (msg.messageTimestamp && (Date.now() / 1000 - Number(msg.messageTimestamp)) > (isAppend ? 1800 : 60)) continue;
       if (isAppend && (msg.key.fromMe || /@(g\.us|newsletter|broadcast)$/.test(msg.key.remoteJid || ""))) continue;
+      // Cobre também eventos reenviados na recuperação do buffer e comandos.
+      if(!msg.key.fromMe && wasSeen(msg.key.id))continue;
       // Voto de enquete chega em messages.upsert como pollUpdateMessage
       try {
         var pollUpdateMsg = msg.message && msg.message.pollUpdateMessage;
@@ -1664,7 +1689,6 @@ async function startBot() {
       }
 
       // ===== FILTROS NORMAIS (apenas para mensagens nao-admin) =====
-      if (wasSeen(msg.key.id)) continue;
       if (msg.messageTimestamp && (Date.now() / 1000 - msg.messageTimestamp) > 60) continue;
       const perfilAtivo=perfis.get(from);
       if(aguardandoRetorno.has(from) && isHumanTakeover(from) && text){
@@ -2229,7 +2253,7 @@ http.createServer(async function(req, res) {
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           return res.end("<html><body style='font-family:sans-serif;text-align:center;padding:40px'><h1 style='color:#c00'>🚫 BLOQUEADO</h1><p>Numero " + numero + " esta na lista de contatos protegidos (Juliana/Gabriella/Elaine/ALIF).</p><p>Envio recusado por seguranca.</p><p><a href='/admin/enviar-um'>Voltar</a></p></body></html>");
         }
-        var envResult = await botSend(jid, { text: mensagem });
+        var envResult = await botSend(jid, { text: mensagem },true);
         if (!envResult) {
           res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
           return res.end("<html><body style='font-family:sans-serif;text-align:center;padding:40px'><h1 style='color:#c00'>❌ Falha (possivelmente bloqueado)</h1><p><a href='/admin/enviar-um'>Voltar</a></p></body></html>");
