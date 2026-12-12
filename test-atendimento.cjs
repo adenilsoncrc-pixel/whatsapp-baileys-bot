@@ -28,6 +28,13 @@ assert.equal(t("f","6").pausa,true);
 assert.match(t("g","Quero terapia").res,/privacidade/);
 assert.match(t("h","Quero me matar").res,/192/);
 assert.equal(t("i","Meu processo").pausa,true);
+for(const pergunta of ["Quando ele responde?", "Qual o prazo de retorno?", "Em quanto tempo recebo uma resposta?", "6","Preciso de um advogado"]){
+  const mensagem=t("prazo",pergunta).res;
+  assert.match(mensagem,/30 horas úteis.*feriados, recessos e férias/);
+  assert.doesNotMatch(mensagem,/OAB|TJMG|CRCMG|24 horas/);
+}
+assert.doesNotMatch(t("urgencia","Estou pensando em suicídio").res,/30 horas/);
+assert.doesNotMatch(t("recusa","Não tenho interesse").res,/30 horas/);
 const passo=x=>t("contas",x,"Adriana Rocha");
 passo("Boa noite, tudo bem?");
 assert.match(passo("Balanço contábil para prestação de contas").res,/Adriana.*empresa/);
@@ -49,6 +56,7 @@ for(const x of ["2025","Órgão público","Modelo mercantil","Organizar lançame
 assert.match(ficha("Até 31").res,/data completa/);
 assert.match(ficha("31/12/2026").res,/Resumo/);
 assert.match(ficha("Está correto").res,/opcional/);
+assert.match(ficha("Quando Adenilson retorna?").res,/30 horas úteis/);
 assert.match(ficha("Sim").res,/razão social/);
 assert.match(ficha("Exemplo Ltda").res,/CNPJ/);
 assert.match(ficha("123").res,/CNPJ/);
