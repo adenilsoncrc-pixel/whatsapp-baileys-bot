@@ -415,10 +415,19 @@ function triagem(id, texto, perfil) {
   const intro=primeira?"Olá"+voc+"! Sou o assistente virtual de Adenilson Ribeiro. ":nome?"Prazer"+voc+"! ":"";
   const fixo=(res,pausa=false)=>({res:intro+res,pausa});
   if(/suicid|me matar|tirar minha vida|nao quero viver|risco de vida|me machucar/.test(s))return fixo("Sinto muito que esteja passando por isso. Em risco imediato, ligue para o SAMU (192) ou procure uma emergência agora. Se puder, fique com alguém de confiança.",true);
-  if(/^(pare|sair|nao tenho interesse|nao quero|nao insista|nao me mande|nao envie|nao me envie|nao me contate)\b/.test(s))return {res:"Entendido. Não vou insistir.",pausa:true};
+  if(/^(pare|sair|nao tenho interesse|nao quero(?! (?:pagar|gastar|trocar|enviar|mandar|passar))|nao insista|nao me mande|nao envie|nao me envie|nao me contate)\b/.test(s))return {res:"Entendido. Não vou insistir.",pausa:true};
   if(isLegalTopic(s)||/^(6|8)$|\b(atendente|humano|falar com (?:o )?adenilson)\b/.test(s))return fixo(pessoal,true);
   if(/^9$|\b(psicanali\w*|psicolog\w*|terapia|ansiedade|depressao|sofrimento|sessao|panico)\b/.test(s))return fixo("Agradeço a confiança. Para preservar sua privacidade, deixe os detalhes para a conversa pessoal com Adenilson. Se desejar agendar, indique apenas um horário de preferência.",true);
   if(/^(5|agendar|agendamento)$/.test(s))return fixo("Qual dia e horário você prefere? Adenilson fará a confirmação pessoalmente.",true);
+  if(/(?:quero|prefiro|preciso|posso) (?:falar|conversar) (?:diretamente )?com (?:o |ele\b|voce\b)|chame (?:o )?adenilson/.test(s) && /adenilson|com ele|com voce/.test(s))return fixo(pessoal,true);
+  if(/balancos?|balancete|prestacao de contas|demonstracoes contabeis|escrituracao|\bdre\b/.test(s) && !c.balanco){
+    c.balanco={dados:{}}; c.area="contabilidade"; conversationHistory.delete(id);
+  }
+  if(c.balanco && !/^(obrigad[oa]|valeu|vou pensar|depois eu vejo|agradeco)[.! ]*$/.test(s)){
+    if(/\d{6,}|@|https?:|(?:\d[. -]?){9}/.test(s))return fixo("Não preciso de identificadores ou documentos agora. Pode descrever a situação sem dados pessoais?");
+    const passo=conversarBalanco(c.balanco,s,primeira?"":voc,texto.trim());
+    return fixo(passo.texto,passo.pausa);
+  }
   if(/^(obrigad[oa]|valeu|ok|vou pensar|depois eu vejo|agradeco)[.! ]*$/.test(s))return fixo("Fico à disposição"+voc+".");
   if(nome||/^(oi+|ola|bom dia|boa tarde|boa noite|menu|inicio|hello|hi)[!,.? ]*$/.test(s)){
     c.perguntou=!c.nome && primeira;
@@ -433,9 +442,85 @@ function triagem(id, texto, perfil) {
   if(!c.area){
     if(/caro|custa|orcamento|preco|valor|servico/.test(s))return fixo("Sobre qual serviço você gostaria de conversar?");
     if(!c.esclareceu){c.esclareceu=true;return fixo("Qual é o assunto, em poucas palavras? Não é preciso enviar dados pessoais.");}
-    return fixo(pessoal,true);
+    return fixo("O que você espera ter em mãos ao final desse trabalho? Se preferir falar diretamente com Adenilson, digite 6.");
   }
-  return {intro,area:c.area};
+  return {intro,area:c.area,ctx:c};
+}
+function conversarBalanco(b,s,voc,original) {
+  const d=b.dados;
+  const perguntas={
+    entidade:"A prestação de contas é de uma empresa, associação, condomínio ou outro tipo de entidade?",
+    periodo:"Qual período o balanço deve abranger?",
+    destino:"Quem vai receber a prestação de contas, por exemplo, uma assembleia ou um órgão público?",
+    exigencias:"Foi exigido algum modelo ou demonstrativo além do balanço?",
+    registros:"A escrituração desse período está em dia ou será preciso organizar os lançamentos a partir de extratos e comprovantes?",
+    prazo:"Até quando você precisa entregar a prestação de contas?"
+  };
+  if(!/prestacao de contas/.test(s)&&!b.iniciado) {
+    perguntas.entidade="O balanço é de uma empresa, associação, condomínio ou outra entidade?";
+    perguntas.destino="Para qual finalidade você precisa do balanço?";
+    perguntas.prazo="Existe uma data limite para a entrega?";
+  }
+  if(!b.iniciado){b.perguntas=perguntas;b.iniciado=true;}
+  const q=b.perguntas;
+  const resposta=(texto,pausa=false)=>({texto,pausa});
+  if(b.fim && /^(sim|pode|correto|isso|ok|confirmo|pode encaminhar|tudo certo)[!. ]*$/.test(s))return resposta(pessoal,true);
+  if(b.fim && /^(nao|errado|corrigir)[!. ]*$/.test(s))return resposta("Qual informação você gostaria de corrigir?");
+  const ref=(trecho)=>{const i=s.indexOf(trecho);return i<0?trecho:original.slice(i,i+trecho.length);};
+  if(b.fim){
+    const ajuste=s.match(/^(?:o |a )?(entidade|periodo|exercicio|destino|exigencias|registros|prazo|ano)\s*(?::|e |para |correto e |correta e )?\s*(.+)$/);
+    if(ajuste)d[["ano","exercicio"].includes(ajuste[1])?"periodo":ajuste[1]]=ref(ajuste[2]).slice(0,90);
+    else if(/^(?:19|20)\d{2}$/.test(s))d.periodo=s;
+  }
+  const antes=b.atual;
+  const preco=/car[oa]\b|preco|quanto (custa|fica|e)|orcamento|valor|custo|desconto|nao quero (pagar|gastar)/.test(s);
+  const colega=/ja (tenho|temos|possuo) (um |uma )?contador/.test(s);
+  const falta=/nao (tenho|temos|possuo) (os |todos os )?(documentos|extratos|comprovantes)/.test(s);
+  const duvida=/\?|^(o que|como|por que|preciso mesmo|nao entendi|qual a diferenca)/.test(s);
+  const marcar=(k,re)=>{const m=s.match(re);if(m && !d[k])d[k]=ref(m[0]);};
+  marcar("entidade",/\b(associacao|condominio|empresa|ong|fundacao|igreja|cooperativa|instituto|mei|entidade sem fins lucrativos|sindicato|clube)\b/);
+  marcar("destino",/\b(assembleia(?: geral)?|prefeitura|conselho fiscal|banco|orgao publico|ministerio|secretaria|diretoria|socios|associados)\b/);
+  marcar("prazo",/\b(?:ate|prazo(?: de| e| para)?|entregar em|entrega em|antes de) (?:o dia |dia )?(?:\d{1,2}(?:[/. -]\d{1,2}(?:[/. -]\d{2,4})?| de [a-z]+(?: de \d{4})?| dias?)?|amanha|sexta(?:-feira)?|hoje)\b/);
+  if(antes!=="prazo" || /exercicio|periodo/.test(s)) {
+    const periodo=s.replace(removeAccents(d.prazo||"").toLowerCase(),"").replace(/\d{1,2}\/\d{1,2}\/\d{4}/g,"");
+    const ano=periodo.match(/\b(?:19|20)\d{2}(?: (?:a|e) (?:19|20)\d{2})?\b/);
+    if(ano && !d.periodo)d.periodo=ano[0];
+  }
+  if(!duvida){
+    if(/sem escrituracao|nao (esta|estao) em dia|atrasad[ao]|so (temos |tenho )?(os )?extratos/.test(s))d.registros="a organizar";
+    else if(/em dia|escrituracao (pronta|completa|atualizada)|tudo organizado/.test(s))d.registros="em dia";
+    if(/so (o )?balanco|apenas (o )?balanco|sem modelo/.test(s))d.exigencias="sem outro requisito informado";
+    else if(/\bdre\b/.test(s))d.exigencias="DRE";
+    if(/sem prazo|sem data|nao tem prazo/.test(s))d.prazo="sem data definida";
+  }
+  const incerto=/nao sei|nao tenho certeza|a confirmar|nao lembro|prefiro nao|nao quero (enviar|mandar|passar)/.test(s);
+  const novo=Object.keys(d).some(k=>!b.vistos?.includes(k)&&k!==antes);
+  if(antes && !preco && !colega && !falta && !duvida && !novo && !d[antes] && !/^(oi|ola|ok|simplesmente|bom dia|boa tarde|boa noite|balanco contabil para prestacao de contas)[!. ]*$/.test(s)){
+    if(incerto)d[antes]="a confirmar";
+    else if(/^(sim|nao)[.! ]*$/.test(s) && antes==="registros")return resposta("Só para confirmar: os lançamentos já estão feitos ou ainda precisam ser organizados?");
+    else if(/^(sim|nao)[.! ]*$/.test(s) && antes==="exigencias" && s.startsWith("sim"))return resposta("Qual demonstrativo ou modelo foi solicitado?");
+    else if(!/^sim[.! ]*$/.test(s))d[antes]=original.slice(0,90);
+  }
+  b.vistos=Object.keys(d);
+  const proximo=Object.keys(q).find(k=>!d[k]);
+  b.atual=proximo;
+  let inicio="";
+  if(preco)inicio="O valor depende do trabalho necessário. Revisar um balanço pronto é diferente de organizar os lançamentos desde o início. ";
+  else if(colega)inicio="Não é necessário trocar de contador para avaliar uma revisão pontual. ";
+  else if(falta)inicio="Podemos identificar o que falta sem enviar arquivos agora. ";
+  else if(incerto)inicio="Podemos deixar isso para confirmar depois. ";
+  else if(duvida && antes==="registros")inicio="A escrituração é o registro das movimentações financeiras, não apenas a guarda dos comprovantes. ";
+  else if(duvida && antes==="exigencias")inicio="O balanço mostra a posição patrimonial em uma data. A DRE mostra o resultado do período. ";
+  else if(!antes && !b.fim)inicio="Entendi"+voc+". ";
+  if(proximo){
+    if(antes===proximo && (preco||colega||falta||duvida)){
+      const outra=Object.keys(q).find(k=>!d[k] && k!==antes);
+      if(outra)b.atual=outra;
+    }
+    return resposta(inicio+q[b.atual]);
+  }
+  b.fim=true;
+  return resposta(inicio+"Resumo para conferir: "+Object.keys(q).map(k=>({entidade:"entidade",periodo:"período",destino:"destino",exigencias:"exigências",registros:"registros",prazo:"prazo"})[k]+": "+d[k]).join("; ")+". Está correto para Adenilson avaliar o escopo e os honorários?");
 }
 setInterval(()=>{for(const [id,c] of perfis) if(Date.now()-c.ts>1800000){perfis.delete(id);conversationHistory.delete(id);}},600000).unref();
 const conversationHistory = new Map();
@@ -461,7 +546,7 @@ function askAI(userMsg, from, area) {
     addHistory(from, "user", userMsg);
     var body = JSON.stringify({
       model: "llama-3.3-70b-versatile",
-      messages: [{ role:"system",content:SYSTEM_PROMPT+" Contexto: "+area }].concat(getHistory(from)),
+      messages: [{ role:"system",content:SYSTEM_PROMPT+" Contexto: "+area+". Antes de transferir, dialogue até esclarecer a finalidade, o escopo, o período, os registros disponíveis, as exigências e o prazo que forem relevantes. Aproveite informações espontâneas e aceite quando a pessoa não souber. Responda à dúvida ou objeção específica antes de uma única pergunta nova. Não trate incerteza, preço ou falta de documentos como pedido de atendimento pessoal. Ao final, resuma e peça confirmação antes de dar a opção 6. Preserve sempre as exceções de sigilo, recusa, pedido humano e assunto jurídico ou clínico." }].concat(getHistory(from)),
       max_tokens: 400,
       temperature: 0.5
     });
@@ -497,7 +582,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v43-assistente-pessoal";
+const BOT_REVISION = "v44-dialogo-inicial";
 var keyRecoveryStatus = "pending";
 
 async function recoverOwnAndAdminKeys(socket) {
@@ -1264,7 +1349,16 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
           const r = (await askAI(text,from,rota.area)).trim();
           if (!r || /^PESSOAL[.! ]*$|R\$|garantimos|desconto|https?:/i.test(r) || isLegalTopic(r)) throw Error("Manual");
           saida = rota.intro+r;
-        } catch (e) { saida=rota.intro+pessoal; rota.pausa=true; }
+        } catch (e) {
+          if(e.message==="Manual"){saida=rota.intro+pessoal;rota.pausa=true;}
+          else {
+            const apoio=["Qual resultado você precisa obter com esse serviço?","Que parte do trabalho já está pronta?","Há alguma exigência específica ou prazo para a entrega?","Você gostaria de esclarecer algo mais antes da avaliação pessoal de Adenilson?"];
+            const n=rota.ctx.apoio||0;
+            rota.ctx.apoio=n+1;
+            saida=rota.intro+(apoio[n]||pessoal);
+            rota.pausa=n>=apoio.length;
+          }
+        }
       }
       if (rota.pausa) {
         humanTakeover.set(from,Date.now());
