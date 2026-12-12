@@ -7,6 +7,25 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+assert.match(ctx.agendarRetorno("agenda53","P53","proposta",{},100),/até que dia e horário/);
+const complemento=ctx.complementoAgenda("agenda53","Amanhã às 15:30, meu nome é Fulano",200);
+assert.match(complemento,/P53.*\nRetorno solicitado: amanhã, 15:30/);
+assert.doesNotMatch(complemento,/Fulano/);
+assert.equal(ctx.complementoAgenda("agenda53","Hoje",300),"");
+assert.equal(ctx.lerPreferencia("Até 15/12/2026 às 14h"),"15/12/2026, 14h");
+assert.equal(ctx.lerPreferencia("sem prazo"),"sem prazo específico");
+assert.equal(ctx.lerPreferencia("em 2 dias úteis"),"em 2 dias úteis");
+assert.equal(ctx.lerPreferencia("sexta à tarde"),"sexta, tarde");
+assert.equal(ctx.lerPreferencia("dados@exemplo.org hoje"),"");
+assert.equal(ctx.agendarRetorno("x53","P","prioridade",{}),"");
+assert.equal(ctx.agendarRetorno("x53","P","privacidade",{}),"");
+ctx.agendarRetorno("x53","P","reservado",{},1);
+assert.equal(ctx.complementoAgenda("x53","segunda",7200002),"");
+assert.match(t("antes53","Qual é o prazo de resposta?").res,/até que dia e horário/);
+assert.match(t("antes53","terça às 14h").res,/Anotei/);
+const antes53=vm.runInContext('perfis.get("antes53")',ctx);
+assert.equal(ctx.agendarRetorno("antes53","P","proposta",antes53),"");
+assert.match(ctx.resumoInterno(antes53,"P","proposta"),/terça, 14h/);
 assert.match(t("a","Oi","Cláudia Reis").res,/Olá, Cláudia!/);
 assert.match(t("a","Pode me chamar de Clau").res,/Clau!/);
 assert.match(t("a","Obrigado").res,/Clau\./);
