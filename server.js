@@ -651,6 +651,11 @@ function triagem(id,texto,perfil,conhecido=false){
   const anterior=perfis.get(id);
   const s=removeAccents(texto.trim().toLowerCase());
   const ativo=anterior && Date.now()-anterior.ts<1800000;
+  if(!ativo && /^(?:(?:oi|ola|bom dia|boa tarde|boa noite|uai|opa)[!, .]*)*(?:tudo (?:bao|joia|em ordem)|como (?:ce|oce) ta|bao demais)[?!. ]*$/.test(s)){
+    const saudacao=processarTriagem(id,"Olá",perfil,conhecido);
+    saudacao.res=saudacao.res.replace("Sou o assistente","Tudo em ordem por aqui. Sou o assistente");
+    return saudacao;
+  }
   if(ativo && anterior.perguntouRetorno){
     delete anterior.perguntouRetorno;
     const resposta=lerPreferencia(texto);
@@ -663,22 +668,32 @@ function triagem(id,texto,perfil,conhecido=false){
   const protegido=privacidade(s)||["pessoal","clinico"].includes(ramoHonorarios(s))||/suicid|me matar|tirar minha vida|nao quero viver|risco de vida|me machucar|atendente|humano|adenilson|^pare\b|^nao quero|^sair|^encerrar|^nao tenho interesse|ansiedade|panico|depressao|sofrimento|falar com/.test(s);
   const recusa=/\b(?:nao insista|nao me contate|nao envie|prefiro nao|sem cadastro|pular|depois|nao quero informar|nao vou informar|nao quero fornecer|encerrar|pare)\b/.test(s);
   if(ativo && anterior.cadastro && recusa && !protegido && /sem cadastro|nao vou informar|nao quero fornecer|nao quero informar|prefiro nao/.test(s))return proximoPasso(anterior,"Tudo bem. O restante do cadastro fica para depois.");
-  if((pressao||/^(?:urgente|quero (?:o )?(?:valor|preco) logo|qual (?:e )?o prazo agora)[!.? ]*$/.test(s)) && !recusa && !protegido && !/\b(?:atendimento pessoal|uma pessoa|ate (?:o dia )?\d|amanha|hoje|\d{1,2}\/\d{1,2}|[12]\d{3}|\d+ notas)\b/.test(s) && !ramoHonorarios(s)){
+  const desconto=/\b(desconto|abaix[ae] (?:o )?(?:valor|preco)|cobr[ea] a oferta|faz (?:mais barato|por menos)|reduz[ai]? (?:o )?(?:valor|preco))\b/.test(s);
+  const prioridade=/\b(me (?:passa|passe|coloca|coloque) na frente|furar a fila|(?:quero|exijo|me de) prioridade|sou prioridade|pular a fila|me atend[ae] primeiro)\b/.test(s);
+  const garantia=/\b(garant[ae]|garantir|promet[ae]|exijo garantia|confirma agora)\b/.test(s);
+  const limite=desconto?"Não posso conceder desconto nem alterar honorários. Posso esclarecer o que está incluído no serviço. ":prioridade?"Não posso alterar a ordem de atendimento. A prioridade depende da avaliação de Adenilson. ":garantia?"Não posso garantir resultado, prazo ou contratação. É preciso avaliar o pedido primeiro. ":"";
+  if((limite||pressao||/^(?:urgente|quero (?:o )?(?:valor|preco) logo|qual (?:e )?o prazo agora)[!.? ]*$/.test(s)) && !recusa && !protegido && !/\b(?:atendimento pessoal|uma pessoa)\b/.test(s) && (limite || !/\b(?:ate (?:o dia )?\d|amanha|hoje|\d{1,2}\/\d{1,2}|[12]\d{3}|\d+ notas)\b/.test(s)) && !ramoHonorarios(s)){
     const c=ativo?anterior:{turno:1,conhecido,nome:nomeSeguro(perfil,true)};
     c.ts=Date.now();perfis.set(id,c);
     if(/urgenc|urgente|pra ontem|para ontem|entrega imediata/.test(s))c.urgencia=true;
     const preco=/preco|valor|honorario|custa|orcamento/.test(s);
     if(preco)c.objeção="Preço antes da definição do escopo";
+    if(limite)c.objeção=desconto?"Pedido de desconto, sem concessão":prioridade?"Pedido de prioridade, sem confirmação":"Pedido de garantia, sem compromisso";
     const abertura=ativo?"":"Olá! Sou o assistente virtual de Adenilson Ribeiro. Digite “privacidade” para saber como os dados são usados. ";
     const pergunta=c.cadastro?"Deseja continuar o cadastro ou deixá-lo para depois?":c.ultimaPergunta || "De qual serviço você precisa?";
-    if(c.cadastro)return {res:"O cadastro é opcional e não define o valor do serviço. Para seguir sem ele, responda “depois”. "+pergunta,pausa:false};
+    if(c.cadastro)return {res:limite+"O cadastro é opcional. Para seguir sem ele, responda “depois”. "+pergunta,pausa:false};
     const campo=c.balanco?.atual||c.entrevista?.atual;
     const razao=({entidade:"O tipo de entidade define quais registros precisam ser conferidos.",periodo:"O período determina quantos meses de trabalho entram na análise.",registros:"Organizar lançamentos exige trabalho diferente de revisar registros prontos.",prazo:"A data limite permite avaliar se há tempo para a conferência.",destino:"Quem recebe o balanço pode exigir um modelo específico.",volume:"O volume de documentos ajuda a estimar o trabalho."})[campo];
     c.insistencias=(c.insistencias||0)+1;
     const firme=preco?"Para não indicar um valor incorreto, preciso delimitar o trabalho. ":"Não posso garantir entrega imediata sem conhecer o escopo e verificar a disponibilidade. ";
-    return {res:abertura+(c.insistencias>1?(razao||"Sem essa informação, a estimativa pode ficar imprecisa.")+" Se preferir, responda “não sei”. ":firme)+pergunta,pausa:false};
+    const resposta=limite || (c.insistencias>1?(razao||"Sem essa informação, a estimativa pode ficar imprecisa.")+" Se preferir, responda “não sei”. ":firme);
+    return {res:abertura+resposta+pergunta,pausa:false};
   }
   const r=processarTriagem(id,texto,perfil,conhecido);
+  if(limite && !protegido && !recusa && !r.pausa && !r.encerrado && ramoHonorarios(s)){
+    if(r.res)r.res=limite+r.res;
+    else r.res=limite+"Qual parte do serviço é indispensável para você?";
+  }
   const c=perfis.get(id);
   if(c){
     if(perguntaRetorno(s) && !r.pausa && r.res?.includes(prazoPessoal) && !c.retorno){
@@ -1028,7 +1043,7 @@ function askAI(userMsg, from, area) {
     addHistory(from, "user", userMsg);
     var body = JSON.stringify({
       model: "llama-3.3-70b-versatile",
-      messages: [{ role:"system",content:SYSTEM_PROMPT+" Contexto: "+area+". Antes de transferir, dialogue até esclarecer a finalidade, o escopo, o período, os registros disponíveis, as exigências e o prazo que forem relevantes. Aproveite informações espontâneas e aceite quando a pessoa não souber. Responda à dúvida ou objeção específica antes de uma única pergunta nova. Não trate incerteza, preço ou falta de documentos como pedido de atendimento pessoal. Ao final, resuma e peça confirmação antes de dar a opção 6. Preserve sempre as exceções de sigilo, recusa, pedido humano e assunto jurídico ou clínico." }].concat(getHistory(from)),
+      messages: [{ role:"system",content:SYSTEM_PROMPT+" Mantenha a cordialidade mineira, sem caricatura. Use linguagem profissional e direta. Não aceite pressão para mudar a ordem de atendimento, conceder vantagens ou garantir resultados. Não confronte nem ironize. Contexto: "+area+". Antes de transferir, dialogue até esclarecer a finalidade, o escopo, o período, os registros disponíveis, as exigências e o prazo que forem relevantes. Aproveite informações espontâneas e aceite quando a pessoa não souber. Responda à dúvida ou objeção específica antes de uma única pergunta nova. Não trate incerteza, preço ou falta de documentos como pedido de atendimento pessoal. Ao final, resuma e peça confirmação antes de dar a opção 6. Preserve sempre as exceções de sigilo, recusa, pedido humano e assunto jurídico ou clínico." }].concat(getHistory(from)),
       max_tokens: 400,
       temperature: 0.5
     });
@@ -1064,7 +1079,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v54-antiduplicidade";
+const BOT_REVISION = "v55-firmeza-cordial";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");

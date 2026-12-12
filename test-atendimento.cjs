@@ -7,6 +7,15 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+assert.match(t("mg55","Bom dia, tudo bão?","João Silva").res,/João! Tudo em ordem por aqui/);
+assert.match(t("mg55b","Tudo joia?","João").res,/Tudo em ordem por aqui.*prefere/);
+assert.doesNotMatch(t("formal55","Bom dia","Ana").res,/Tudo em ordem por aqui/);
+assert.match(t("f55","Exijo prioridade").res,/Não posso alterar a ordem/);
+assert.match(t("f55","Garanta a entrega hoje").res,/Não posso garantir/);
+assert.match(t("f55","Faz mais barato").res,/Não posso conceder desconto/);
+assert.match(t("d55","Quero desconto no balanço").res,/Não posso conceder desconto.*empresa/);
+assert.equal(t("j55","Exijo prioridade para falar com um advogado").pausa,true);
+assert.equal(t("e55","Exijo prioridade, quero me matar").motivo,"prioridade");
 assert.match(ctx.agendarRetorno("agenda53","P53","proposta",{},100),/até que dia e horário/);
 const complemento=ctx.complementoAgenda("agenda53","Amanhã às 15:30, meu nome é Fulano",200);
 assert.match(complemento,/P53.*\nRetorno solicitado: amanhã, 15:30/);

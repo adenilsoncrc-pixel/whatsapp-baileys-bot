@@ -9,6 +9,16 @@ const end = code.indexOf("// Comando admin para", start);
 assert(start >= 0 && end > start);
 vm.runInContext(code.slice(start, end), context);
 let count = 0;
+for(const num of ["553192117919","5531992117919"]){
+  const jid=num+"@s.whatsapp.net";
+  assert.equal(context.isIgnoredJid(jid),false);
+  assert.equal(context.isAllowedIncomingKey({remoteJid:jid}),true);
+  count+=2;
+}
+for(const num of ["5531921179190","553121179190"]){
+  assert.equal(context.isIgnoredJid(num+"@s.whatsapp.net"),true);
+  count++;
+}
 for (const jid of [
   "553784264128@s.whatsapp.net", "5537984264128@s.whatsapp.net",
   "187939782938841@lid", "187939782938841:12@lid",
