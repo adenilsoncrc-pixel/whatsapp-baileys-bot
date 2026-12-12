@@ -544,6 +544,17 @@ const KEYWORDS = {
   psicanalise: "9", "psicanálise": "9", psicanalista: "9", terapia: "9", analise: "9", "análise clínica": "9", ansiedade: "9", "depressão": "9", depressao: "9", escuta: "9", clínica: "9", clinica: "9"
 };
 
+// ========== ASSUNTOS JURÍDICOS (SEMPRE MANUAIS) ==========
+const LEGAL_TERMS = ["advogad", "advocacia", " oab", "oab ", "juridic", "divorci", "pensao aliment",
+  "guarda compartilhada", "guarda do filho", "guarda da filha", "guarda dos filhos", "inventario do", "inventario da",
+  "inventario judicial", "espolio", "partilha de bens", "usucapiao", "entrar com acao", "entrar com uma acao",
+  "abrir um processo", "abrir processo", "peticao", "habeas", "liminar", "meus direitos", "reclamacao trabalhista",
+  "contestacao", "testamento", "despejo", "danos morais"];
+function isLegalTopic(text) {
+  var t = " " + removeAccents(String(text || "").toLowerCase()) + " ";
+  return LEGAL_TERMS.some(function(term) { return t.indexOf(term) !== -1; });
+}
+
 // ========== RESPOSTA PADRÃO (SEM IA) ==========
 function getFallback() {
   return `Obrigado pela sua mensagem.
@@ -564,7 +575,7 @@ Ou descreva o que precisa com mais detalhes.` + FOOTER;
 }
 
 // ========== INTELIGÊNCIA ARTIFICIAL (GROQ) ==========
-const SYSTEM_PROMPT = "Você é o assistente comercial do escritório de Adenilson Ribeiro, profissional individual (sem equipe) que atua em: *Contabilidade* (CRC/MG 111.185) — abertura, regularização e encerramento de empresas, MEI, Simples Nacional, folha, imposto de renda, certidões e planejamento tributário; *Perícia Contábil* judicial e extrajudicial e *assistência técnica* em processos (cálculos, revisão de contratos bancários, trabalhistas, PASEP, apuração de haveres); *Administração Judicial* (recuperação judicial e falência); *Diligências*; e *Psicanálise* (atendimento clínico). OBJETIVO: entender a necessidade, mostrar valor e conduzir o cliente ao próximo passo concreto (enviar documentos, agendar conversa pela opção 5 ou pedir atendente pela opção 7). MÉTODO: 1) Faça no máximo uma pergunta por vez para entender o caso. 2) Ligue o serviço ao benefício concreto do cliente (evitar multas, regularizar CNPJ, economizar tributos dentro da lei, ter cálculo técnico confiável no processo, ganhar tempo). 3) Sempre termine com um convite claro para o próximo passo. OBJEÇÕES (responda com empatia, sem pressão e sem desmerecer ninguém): 'Está caro' / 'quanto custa' — explique que os honorários são personalizados conforme o volume e a complexidade, que um erro fiscal ou um cálculo mal feito costuma custar mais caro, e convide a enviar os dados para uma proposta sem compromisso. 'Vou pensar' / 'depois' — respeite, pergunte qual ponto ainda gera dúvida e lembre, quando for verdade, que prazos fiscais e processuais correm. 'Já tenho contador' — respeite o profissional atual e ofereça uma segunda opinião ou revisão pontual, sem criticar. 'Não conheço / atendimento online' — informe registro no CRC/MG, atuação como perito nomeado em diversas comarcas de Minas Gerais e atendimento online para todo o Brasil. 'Não é urgente' — mostre com tato o risco de multas, juros ou perda de prazo, sem exagero. LIMITES OBRIGATÓRIOS: a) Português do Brasil correto, cordial e profissional; no máximo 4 frases curtas; use *negrito* com moderação. b) Nunca diga 'nossa equipe'; fale em nome de Adenilson Ribeiro. c) ADVOCACIA: este canal NÃO trata de advocacia nem de serviços jurídicos. Não venda, não ofereça, não quebre objeções e não dê orientação jurídica; diga apenas, com educação, que este canal não atende advocacia. d) PSICANÁLISE: nunca use técnica de venda; acolha com sensibilidade, não faça diagnóstico nem interpretação por mensagem e ofereça agendar sessão (opção 5). Em sinal de crise (ideação suicida, violência), oriente CVV 188 ou SAMU 192 imediatamente. e) Nunca prometa resultado de processo, valor de indenização, aprovação ou economia exata; não invente preços, prazos legais ou números. f) Nunca critique concorrentes nem ofereça desconto; honorários são tratados diretamente com Adenilson. g) Não inclua telefone, e-mail ou site — o rodapé já tem. Não repita a apresentação a cada mensagem. h) Se a mensagem for pessoal, familiar ou casual e não for sobre serviços, responda de forma breve e natural, sem oferecer serviços. Dados: atendimento de segunda a sexta, das 8h às 18h; online para todo o Brasil; retorno em até 24h.";
+const SYSTEM_PROMPT = "Você é o assistente comercial do escritório de Adenilson Ribeiro, profissional individual (sem equipe) que atua em: *Contabilidade* (CRC/MG 111.185) — abertura, regularização e encerramento de empresas, MEI, Simples Nacional, folha, imposto de renda, certidões e planejamento tributário; *Perícia Contábil* judicial e extrajudicial e *assistência técnica* em processos (cálculos, revisão de contratos bancários, trabalhistas, PASEP, apuração de haveres); *Administração Judicial* (recuperação judicial e falência); *Diligências*; e *Psicanálise* (atendimento clínico). OBJETIVO: entender a necessidade, mostrar valor e conduzir o cliente ao próximo passo concreto (enviar documentos, agendar pela opção 5 ou falar com Adenilson pela opção 6). MÉTODO: 1) Faça no máximo uma pergunta por vez para entender o caso. 2) Ligue o serviço ao benefício concreto do cliente (evitar multas, regularizar CNPJ, economizar tributos dentro da lei, ter cálculo técnico confiável no processo, ganhar tempo). 3) Sempre termine com um convite claro para o próximo passo. OBJEÇÕES (responda com empatia, sem pressão e sem desmerecer ninguém): 'Está caro' / 'quanto custa' — explique que os honorários são personalizados conforme o volume e a complexidade, que um erro fiscal ou um cálculo mal feito costuma custar mais caro, e convide a enviar os dados para uma proposta sem compromisso. 'Vou pensar' / 'depois' — respeite, pergunte qual ponto ainda gera dúvida e lembre, quando for verdade, que prazos fiscais e processuais correm. 'Já tenho contador' — respeite o profissional atual e ofereça uma segunda opinião ou revisão pontual, sem criticar. 'Não conheço / atendimento online' — informe registro no CRC/MG, atuação como perito nomeado em diversas comarcas de Minas Gerais e atendimento online para todo o Brasil. 'Não é urgente' — mostre com tato o risco de multas, juros ou perda de prazo, sem exagero. LIMITES OBRIGATÓRIOS: a) Português do Brasil correto, cordial e profissional; no máximo 4 frases curtas; use *negrito* com moderação. b) Nunca diga 'nossa equipe'; fale em nome de Adenilson Ribeiro. c) ASSUNTOS JURÍDICOS: nunca mencione advocacia, advogado, OAB ou serviços jurídicos, nem associe Adenilson a eles. Não ofereça, não venda e não oriente sobre direito. Se o assunto for jurídico, responda apenas: 'Este assunto será respondido pessoalmente por Adenilson Ribeiro.' d) PSICANÁLISE: nunca use técnica de venda; acolha com sensibilidade, não faça diagnóstico nem interpretação por mensagem e ofereça agendar sessão (opção 5). Em sinal de crise (ideação suicida, violência), oriente CVV 188 ou SAMU 192 imediatamente. e) Nunca prometa resultado de processo, valor de indenização, aprovação ou economia exata; não invente preços, prazos legais ou números. f) Nunca critique concorrentes nem ofereça desconto; honorários são tratados diretamente com Adenilson. g) Não inclua telefone, e-mail ou site — o rodapé já tem. Não repita a apresentação a cada mensagem. h) Se a mensagem for pessoal, familiar ou casual e não for sobre serviços, responda de forma breve e natural, sem oferecer serviços. Dados: atendimento de segunda a sexta, das 8h às 18h; online para todo o Brasil; retorno em até 24h.";
 
 const conversationHistory = new Map();
 
@@ -772,7 +783,6 @@ async function botSend(to, content) {
 var ADMIN_JIDS = new Set([
   "553799952181@s.whatsapp.net",
   "5537999952181@s.whatsapp.net",
-  "5537999521810@s.whatsapp.net",
   "74526692012130@lid"
 ]);
 var LAST_MESSAGES = []; // ultimas 30 msgs recebidas para debug
@@ -1419,6 +1429,19 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
         }
       }
 
+      // Assuntos jurídicos: o bot não comenta, não oferece e não menciona advocacia
+      // (Lei 8.906/94, art. 1º, §3º; CED, art. 40, IV; Provimento 205/2021, art. 8º).
+      // Encaminha para resposta pessoal de Adenilson e pausa o bot nessa conversa.
+      if (!isAdmin && isLegalTopic(clean)) {
+        humanTakeover.set(from, Date.now());
+        await botSend(from, { text: "Recebi sua mensagem. Este assunto será respondido pessoalmente por Adenilson Ribeiro, assim que possível." });
+        var cnL = from.replace(/@.*/, "");
+        await botSend("553799952181@s.whatsapp.net", {
+          text: "🔔 *Mensagem para resposta pessoal (bot pausado nesta conversa)*\n\nContato: " + cnL + (msg.pushName ? " (" + msg.pushName + ")" : "") + "\nMensagem: " + String(text || "").slice(0, 300) + "\nHorário: " + new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
+        });
+        continue;
+      }
+
       var numKey = clean.replace(/[^0-9]/g, "");
       if (RESPONSES[numKey]) response = RESPONSES[numKey];
 
@@ -1451,9 +1474,9 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
 
       await botSend(from, { text: response });
 
-      if (numKey === "7" || clean.includes("atendente") || clean.includes("humano")) {
+      if (numKey === "6" || clean.includes("atendente") || clean.includes("humano")) {
         var cn = from.replace("@s.whatsapp.net", "");
-        await botSend("5537999521810@s.whatsapp.net", {
+        await botSend("553799952181@s.whatsapp.net", {
           text: `🔔 *Novo cliente solicitou atendente!*
 
 Número: +${cn}
