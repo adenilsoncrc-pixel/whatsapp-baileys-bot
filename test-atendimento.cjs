@@ -86,7 +86,8 @@ assert.match(novo("Quero revisar um cálculo pericial").res,/nome próprio/);
 assert.match(novo("Em nome próprio").res,/registros/);
 assert.match(novo("Tenho uma planilha").res,/período/);
 assert.match(novo("2025").res,/laudo técnico/);
-assert.match(novo("Memória de cálculo").res,/data limite/);
+assert.match(novo("Memória de cálculo").res,/volume aproximado/);
+assert.match(novo("100 documentos").res,/data limite/);
 assert.match(novo("Sem prazo").res,/Resumo.*|Resumo/s);
 assert.equal(novo("Sim").concluida,true);
 assert.equal(novo("Sim").pausa,false);
@@ -129,4 +130,16 @@ assert.equal(r.conhecido,false);
 registro.concluirEntrevista(r.marcas);
 assert.equal(registro.identificarAtendimento({remoteJid:key.remoteJidAlt}).conhecido,true);
 assert.doesNotMatch([...disco.values()].join(""),/@lid|whatsapp.net|123456789/);
-console.log("Entrevista, privacidade, retorno, triagem e cadastro aprovados sem rede.");
+assert.match(t("orc","Qual o valor dos honorários?").res,/qual serviço/);
+assert.match(t("orc","Honorários contábeis").res,/mensal/);
+assert.match(t("orc","Mensal para empresa no Simples Nacional").res,/notas fiscais/);
+assert.match(t("orc","35 notas fiscais").res,/folha/);
+assert.match(t("orc","2 funcionários").res,/escrituração/);
+assert.match(t("orc","Em dia").res,/data limite/);
+assert.match(t("orc","Sem prazo").res,/Simples Nacional.*35 notas fiscais.*2 funcionários/s);
+for(const v of ["Honorários advocatícios e contábeis","Honorários dativos","Honorários sucumbenciais","Nomeação judicial de perito","Quanto custa uma sessão de psicanálise?"]){
+  const z=t(v,v);assert.equal(z.pausa,true);assert.doesNotMatch(z.res,/R\$|%|desconto|proposta|contabilidade|OAB/i);
+}
+assert.equal(t("perito","Quanto custa um parecer técnico contábil?").area,"perícia contábil");
+assert.equal(t("dili","Orçamento de diligência administrativa").area,"documentos e diligências");
+console.log("Entrevista, honorários por serviço, privacidade, retorno, triagem e cadastro aprovados sem rede.");

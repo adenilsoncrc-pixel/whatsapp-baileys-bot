@@ -449,6 +449,15 @@ function orientacaoLocal(c,s) {
   }
   return "";
 }
+function ramoHonorarios(s){
+  if(/\b(dativo\w*|dativa\w*|sucumb\w*|advocat\w*|defensoria|ajuizar|vara civel|guarda de filhos|alimentos provisionais|tribunais|mandato judicial|nomea\w*|arbitramento|juizo|massa falida|recuperacao judicial|judiciais)\b/.test(s)||isLegalTopic(s))return "pessoal";
+  if(/\b(psicanal\w*|sessao|sessoes|terapia|atendimento clinico)\b/.test(s))return "clinico";
+  if(/\b(pericia\w*|perit[oa]s?|laudo\w*|quesitos|parecer tecnico|calculos?|assistencia tecnica|assistente tecnic[oa])\b/.test(s))return "perícia contábil";
+  if(/\b(irpf|imposto de renda|declaracao de renda)\b/.test(s))return "imposto de renda";
+  if(/\b(certid\w*|diligencia\w*|cnd)\b/.test(s))return "documentos e diligências";
+  if(/\b(contabilidade|contador\w*|contabil|contabeis|mei|cnpj|empresa|imposto|fiscal|folha de pagamento|tribut\w*|escrituracao|balanco|balancete|pro labore|departamento pessoal)\b/.test(s))return "contabilidade";
+  return "";
+}
 function roteiroPorServico(c,d) {
   const tema=removeAccents((d.assunto||"").toLowerCase());
   if(/abertura|abrir|constituir|criar empresa/.test(tema))return {
@@ -461,10 +470,17 @@ function roteiroPorServico(c,d) {
     volume:"Aproximadamente quantas pessoas estão na folha? Não envie nomes.",
     periodo:"Qual competência deve ser analisada?"
   };
+  if(c.area==="contabilidade" && /mensal|mensalidade|recorrente|dia a dia|mensais/.test(tema))return {
+    regime:"Qual é o regime tributário da empresa? Se ainda não souber, pode pular.",
+    volume:"Em média, quantas notas fiscais de entrada e saída há por mês? Uma estimativa basta.",
+    equipe:"Quantas pessoas estão na folha de pagamento, sem informar nomes?",
+    base:"A escrituração está em dia ou há meses anteriores para regularizar?"
+  };
   if(c.area==="perícia contábil")return {
     base:"Já existem cálculos ou registros para conferir ou será preciso começar do início?",
     periodo:"Qual período precisa ser analisado?",
-    produto:"O que você espera receber: uma memória de cálculo, uma revisão ou um laudo técnico?"
+    produto:"O que você espera receber: uma memória de cálculo, um parecer, uma revisão ou um laudo técnico?",
+    volume:"Qual é o volume aproximado de documentos ou lançamentos a conferir? Não precisa enviar os arquivos."
   };
   if(c.area==="imposto de renda")return {
     produto:"É uma declaração inicial, uma retificação ou uma conferência?",
@@ -473,7 +489,8 @@ function roteiroPorServico(c,d) {
   };
   if(/certid|dilig/.test(c.area||""))return {
     base:"Em qual município ou órgão o serviço precisa ser feito?",
-    produto:"Qual documento ou comprovante você precisa receber?"
+    produto:"Qual documento ou comprovante você precisa receber?",
+    modalidade:"É possível resolver pela internet ou será necessário comparecer ao local?"
   };
   if(/regulariz|pendencia|atraso|mei/.test(tema))return {
     base:"Que pendência foi identificada? Pode descrever sem enviar o CNPJ ou o aviso.",
@@ -496,13 +513,14 @@ function entrevistaInicial(c,s,texto,nome,intro) {
   const tipo=/\b(pessoa juridica|empresa|pj|associacao|condominio|cooperativa|igreja|ong|instituto|mei|cnpj)\b/.exec(s);
   const pf=/\b(pessoa fisica|pf|para mim|pra mim|particular|irpf|em nome proprio|por conta propria)\b/.test(s);
   if((tipo || pf) && (!d.tipo||e.atual==="tipo"))d.tipo=tipo?({pj:"pessoa jurídica",associacao:"associação",condominio:"condomínio",mei:"MEI",cnpj:"empresa","pessoa juridica":"pessoa jurídica"}[tipo[0]]||tipo[0]):"pessoa física";
-  const area=/\b(pericia|perito|laudo|calculos?|assistencia tecnica|pericial)\b/.test(s)?"perícia contábil":
-    /\b(irpf|imposto de renda|declaracao de renda)\b/.test(s)?"imposto de renda":
-    /\b(certid\w*|diligencia\w*|cnd)\b/.test(s)?"documentos e diligências":
-    /\b(contabilidade|contador|contabil|mei|cnpj|empresa|imposto|fiscal|folha de pagamento|tribut\w*)\b/.test(s)?"contabilidade":"";
+  const area=ramoHonorarios(s);
   const opcao=/^[12347]$/.test(s)&&!e.atual?["","contabilidade","perícia contábil","imposto de renda","certidões","","","diligências"][s]:"";
   if(!c.area && (area||opcao))c.area=area||opcao;
-  const preco=/\b(caro|cara|preco|orcamento|quanto custa|valor|quanto fica|desconto)\b/.test(s);
+  const preco=/\b(caro|cara|preco|orcamento|quanto custa|valor|quanto fica|desconto|honorarios?|quanto cobra|quanto voces cobram)\b/.test(s);
+  if(area==="contabilidade" && !d.assunto && /^(?:(?:quanto custa|quanto cobra|preco|valor|or[cç]amento|honorarios?) (?:de |da |para )?)?(?:contabilidade|contador|contabeis|contabil)[?.! ]*$/.test(s)){
+    e.atual="assunto";e.pergunta="Você precisa de acompanhamento mensal ou de um serviço pontual, como uma regularização?";
+    return dizer(e.pergunta);
+  }
   if(!e.confirmar && /^(?:esta |ta |achei |ficou |muito )*(?:caro|cara|acima do meu orcamento)[.! ]*$/.test(s)){
     e.objecao=true;
     return dizer("Entendo a preocupação. A dificuldade é o orçamento disponível ou entender o que está incluído?");
@@ -539,7 +557,7 @@ function entrevistaInicial(c,s,texto,nome,intro) {
     return proximoPasso(c,"Obrigado pela confirmação. O resumo está pronto.");
   }
   if(e.confirmar && /^(nao|corrigir|errado)[!. ]*$/.test(s))return dizer("Qual informação devo corrigir? Escreva o campo e a correção, por exemplo: prazo: sexta-feira.");
-  const ajuste=/^(assunto|tipo|prazo|documentos|situacao|objetivo|periodo|cidade|estrutura|produto|volume|faltantes)\s*:/.exec(s);
+  const ajuste=/^(assunto|tipo|prazo|documentos|situacao|objetivo|periodo|cidade|estrutura|produto|volume|faltantes|regime|equipe|modalidade)\s*:/.exec(s);
   if(ajuste && e.confirmar)d[({documentos:"base",situacao:"base",objetivo:"assunto"})[ajuste[1]]||ajuste[1]]=texto.slice(texto.indexOf(":")+1).trim().slice(0,140);
   const informativa=!cumprimenta&&!nome&&!opcao&&!colega&&!preco&&!/^(sim|ok|oi|tudo bem)[!.? ]*$/.test(s);
   if(!e.confirmar && e.atual && !d[e.atual] && (pular||informativa)){
@@ -554,13 +572,17 @@ function entrevistaInicial(c,s,texto,nome,intro) {
     return dizer("Como você prefere que eu te chame? Se preferir, pode ir direto ao assunto.");
   }
   const roteiro=roteiroPorServico(c,d);
+  if(roteiro.regime && !d.regime)d.regime=texto.match(/simples nacional|lucro real|lucro presumido|\bmei\b/i)?.[0];
+  if(roteiro.equipe && !d.equipe)d.equipe=texto.match(/(?:\d+|sem|nenhum)\s+(?:empregados?|funcionários?|funcionarios?|colaboradores?)/i)?.[0];
+  if(roteiro.volume && !d.volume)d.volume=texto.match(/\d+\s+(?:notas(?: fiscais)?|documentos|lançamentos|páginas|contracheques)/i)?.[0];
+  if(roteiro.modalidade && !d.modalidade)d.modalidade=texto.match(/\b(?:presencial|online|digital|pela internet)\b/i)?.[0];
   if(roteiro.periodo && !d.periodo && e.atual!=="prazo"){
     const ano=s.replace(limite?.[0]?.toLowerCase()||"","").replace(/\d{1,2}\/\d{1,2}\/\d{4}/g,"").match(/\b(?:19|20)\d{2}(?: (?:a|e) (?:19|20)\d{2})?\b/);
     if(ano)d.periodo=ano[0];
   }
   if(roteiro.estrutura && /com (?:\d+ |dois |tres )?socios|sem socios|individualmente/.test(s))d.estrutura=s.match(/com (?:\d+ |dois |tres )?socios|sem socios|individualmente/)[0].replace("socios","sócios");
   if(roteiro.produto && !d.produto){
-    const produto=s.match(/\b(laudo|memoria de calculo|retificacao|declaracao inicial|revisao)\b/);
+    const produto=s.match(/\b(laudo|parecer tecnico|quesitos|memoria de calculo|retificacao|declaracao inicial|revisao)\b/);
     if(produto)d.produto=texto.slice(produto.index,produto.index+produto[0].length);
   }
   if(e.atual==="base" && /^sim[.! ]*$/.test(s) && c.area==="imposto de renda")d.base="informes disponíveis";
@@ -577,7 +599,7 @@ function entrevistaInicial(c,s,texto,nome,intro) {
     return dizer(prefixo+e.pergunta);
   }
   e.confirmar=true;
-  const rotulos={assunto:"Assunto",tipo:"Tipo",base:"Situação",periodo:"Período",produto:"Entrega",cidade:"Município",estrutura:"Estrutura",volume:"Quantidade",faltantes:"Pendências",prazo:"Prazo"};
+  const rotulos={assunto:"Assunto",tipo:"Tipo",base:"Situação",periodo:"Período",produto:"Entrega",cidade:"Município",estrutura:"Estrutura",regime:"Regime tributário",volume:"Quantidade",equipe:"Folha",modalidade:"Modalidade",faltantes:"Pendências",prazo:"Prazo"};
   return dizer(prefixo+"Resumo para conferir:\n"+Object.keys(rotulos).filter(k=>d[k]).map(k=>rotulos[k]+": "+d[k]).join("\n")+"\nEstá correto?");
 }
 function triagem(id, texto, perfil, conhecido=false) {
@@ -601,7 +623,13 @@ function triagem(id, texto, perfil, conhecido=false) {
   if(/suicid|me matar|tirar minha vida|nao quero viver|risco de vida|me machucar/.test(s))return fixo("Sinto muito que esteja passando por isso. Em risco imediato, ligue para o SAMU (192) ou procure uma emergência agora. Se puder, fique com alguém de confiança.",true);
   if(c.cadastro && /^(nao quero (?:informar|fornecer|compartilhar|fazer o cadastro)|sem cadastro|pular tudo|depois|deixar para depois)\b/.test(s))return proximoPasso(c,"Sem problema. O cadastro fica para depois.");
   if(/^(pare|sair|nao tenho interesse|nao quero(?! (?:pagar|gastar|trocar|enviar|mandar|passar))|nao insista|nao me mande|nao envie|nao me envie|nao me contate)\b/.test(s))return resolverNoBot("Entendido. Não vou insistir.");
-  if(isLegalTopic(s)||/^(6|8)$|\b(atendente|humano|falar com (?:o )?adenilson)\b/.test(s))return fixo(pessoal,true);
+  const ramo=ramoHonorarios(s);
+  if(ramo==="pessoal"||/^(6|8)$|\b(atendente|humano|falar com (?:o )?adenilson)\b/.test(s))return fixo(pessoal,true);
+  if(ramo==="clinico" && /honorario|quanto|preco|valor|custa/.test(s))return fixo("Os valores das sessões são tratados em particular com Adenilson. Não é preciso relatar questões clínicas aqui. "+prazoPessoal,true);
+  if(!c.cadastro && !c.balanco && !c.decisao && !c.entrevista?.objecao && !c.area && !ramo && /\b(honorarios?|quanto custa|qual o valor|qual o preco|quanto cobra|orcamento)\b/.test(s)){
+    c.precificar=true;
+    return fixo("A qual serviço se refere o pedido de honorários? Basta descrever o trabalho, sem enviar documentos.");
+  }
   if(perguntaRetorno(s))return fixo(prazoPessoal+" Esse é o prazo de resposta, não de entrega do serviço.");
   if(/^9$|\b(psicanali\w*|psicolog\w*|terapia|ansiedade|depressao|sofrimento|sessao|panico)\b/.test(s))return fixo("Agradeço a confiança. Para preservar sua privacidade, deixe os detalhes para a conversa pessoal com Adenilson. Se desejar agendar, indique apenas um horário de preferência.",true);
   if(/^(?:5|agendar|agendamento|(?:quero|preciso|gostaria de) (?:agendar|marcar)(?: (?:uma )?(?:consulta|conversa|reuniao|horario))?)[.! ]*$/.test(s)){
@@ -669,7 +697,7 @@ function triagem(id, texto, perfil, conhecido=false) {
     return fixo(passo.texto,passo.pausa);
   }
   if(/^(obrigad[oa]|valeu|ok|vou pensar|depois eu vejo|agradeco)[.! ]*$/.test(s))return fixo("Fico à disposição"+voc+".");
-  if(!c.conhecido || c.entrevista || /\b(abrir empresa|abrir uma empresa|folha de pagamento|irpf|imposto de renda|pericia contabil|regularizar mei|certidao|diligencia)\b/.test(s))return entrevistaInicial(c,s,texto,nome,intro);
+  if(!c.conhecido || c.entrevista || c.precificar || /\b(honorarios?|quanto custa|quanto cobra|orcamento|abrir empresa|abrir uma empresa|folha de pagamento|irpf|imposto de renda|pericia contabil|regularizar mei|certidao|diligencia)\b/.test(s))return entrevistaInicial(c,s,texto,nome,intro);
   if(nome||/^(oi+|ola|bom dia|boa tarde|boa noite|menu|inicio|hello|hi)[!,.? ]*$/.test(s)){
     c.perguntou=!c.nome && primeira;
     return fixo(c.perguntou?"Como você prefere que eu te chame?":"Como posso ajudar?");
@@ -873,7 +901,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v49-escopo-honorarios";
+const BOT_REVISION = "v50-honorarios-por-servico";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
