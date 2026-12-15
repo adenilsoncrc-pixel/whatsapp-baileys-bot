@@ -1238,7 +1238,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v59-pos-baixa";
+const BOT_REVISION = "v60-pausa-persistente";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1372,11 +1372,64 @@ async function getCachedMessage(key) {
 }
 
 // ========== PAUSA HUMANA ==========
-function isHumanTakeover(jid) {
-  var ts = humanTakeover.get(jid);
-  if (ts && (Date.now() - ts) < 7200000) return true;
-  if (ts) humanTakeover.delete(jid);
-  return false;
+const arquivoPausas=path.join(AUTH_DIR,"pausas-v1.json");
+let pausas={sal:criptoEntrevista.randomBytes(32).toString("hex"),itens:{}};
+try{
+  if(fs.existsSync(arquivoPausas)){
+    const p=JSON.parse(fs.readFileSync(arquivoPausas,"utf8"));
+    if(p.sal && p.itens)pausas=p;
+  }
+}catch{console.warn("Não foi possível recuperar as pausas.");}
+const normalizarPausa=jid=>String(jid||"").replace(/:\d+(?=@)/,"");
+const marcaPausa=jid=>criptoEntrevista.createHmac("sha256",pausas.sal).update(normalizarPausa(jid)).digest("hex");
+function salvarPausas(){
+  try{
+    fs.writeFileSync(arquivoPausas+".tmp",JSON.stringify(pausas),{mode:0o600});
+    fs.renameSync(arquivoPausas+".tmp",arquivoPausas);
+  }catch{console.warn("Pausa disponível somente em memória.");}
+}
+function limparPausas(){
+  let mudou=false;
+  for(const [k,t] of Object.entries(pausas.itens))if(!(t.fim>Date.now())){delete pausas.itens[k];mudou=true;}
+  for(const [k,ts] of humanTakeover)if(Date.now()-ts>=7200000)humanTakeover.delete(k);
+  if(mudou)salvarPausas();
+}
+limparPausas();
+setInterval(limparPausas,60000).unref();
+function pausarAtendimento(key,manual=false){
+  const ids=[...new Set([key.remoteJid,key.remoteJidAlt].filter(Boolean).map(normalizarPausa))];
+  const ts=Date.now(), grupo=ids.map(x=>pausas.itens[marcaPausa(x)]?.grupo).find(Boolean)||criptoEntrevista.randomBytes(12).toString("hex");
+  for(const id of ids){
+    humanTakeover.set(id,ts);
+    pausas.itens[marcaPausa(id)]={grupo,fim:ts+7200000};
+    if(manual){aguardandoRetorno.delete(id);perfis.delete(id);conversationHistory.delete(id);}
+  }
+  salvarPausas();
+}
+function retomarAtendimento(jid){
+  const grupo=pausas.itens[marcaPausa(jid)]?.grupo;
+  humanTakeover.delete(normalizarPausa(jid));
+  if(!grupo)return;
+  for(const id of humanTakeover.keys())if(pausas.itens[marcaPausa(id)]?.grupo===grupo)humanTakeover.delete(id);
+  for(const [k,t] of Object.entries(pausas.itens))if(t.grupo===grupo)delete pausas.itens[k];
+  salvarPausas();
+}
+function isHumanTakeover(jid,alt){
+  return [jid,alt].filter(Boolean).some(id=>{
+    const fim=pausas.itens[marcaPausa(id)]?.fim;
+    if(!(fim>Date.now()))return false;
+    humanTakeover.set(normalizarPausa(id),fim-7200000);
+    return true;
+  });
+}
+function confirmacaoSemPergunta(texto,mensagem,perfil){
+  const s=removeAccents(texto.toLowerCase()).trim().replace(/[\s!.,👍🏻🏼🏽🏾🏿✅🤝🙏]+$/gu,"");
+  if(!/^(?:combinado|fechado|de acordo|tudo combinado|ok|certo|perfeito|entendido|ta bom|beleza|aceito|confirmado|confirmo|sim)(?:[, ]+(?:muito )?obrigad[oa])?$/.test(s))return false;
+  const citado=mensagem?.extendedTextMessage?.contextInfo?.quotedMessage;
+  const proposta=citado?.conversation||citado?.extendedTextMessage?.text||"";
+  if(!proposta.includes("?") && /consulta empresarial|r\$\s*\d|honor[aá]rios|proposta|desconto|abatimento/i.test(proposta))return true;
+  if(!perfil || Date.now()-perfil.ts>=1800000)return true;
+  return /^(?:combinado|fechado|tudo combinado|de acordo)\b/.test(s);
 }
 
 // ========== REMOVER ACENTOS (para comparação de palavras-chave) ==========
@@ -1778,8 +1831,7 @@ async function startBot() {
           // Só ativar pausa se NÃO foi o bot que enviou
           var isAdminJid = ADMIN_JIDS.has(msg.key.remoteJid.replace(/:\d+(?=@)/, ""));
           if (!botSentMessages.has(msg.key.id) && !isAdminJid) {
-            humanTakeover.set(msg.key.remoteJid, Date.now());
-            aguardandoRetorno.delete(msg.key.remoteJid);
+            pausarAtendimento(msg.key,true);
             console.log("Evento de atendimento.");
           }
         }
@@ -1801,8 +1853,8 @@ async function startBot() {
       var isAdmin = ADMIN_JIDS.has(from);
       if(clean.startsWith("!sou_admin") || clean.startsWith("! sou_admin"))continue;
       if(exigeRevisao(text)){
+        pausarAtendimento(msg.key,true);
         for(const chave of [from,msg.key.remoteJidAlt].filter(Boolean)){
-          humanTakeover.set(chave,Date.now());
           aguardandoRetorno.delete(chave);
           perfis.delete(chave);
           conversationHistory.delete(chave);
@@ -1817,7 +1869,7 @@ async function startBot() {
         if (isAdmin) {
           console.log("Evento de atendimento.");
           // limpa pausa humana ao usar qualquer comando admin
-          humanTakeover.delete(from);
+          retomarAtendimento(from);
 
           if (clean.startsWith("!ignorar ")) {
             var numIg = clean.replace("!ignorar ", "").replace(/[^0-9]/g, "");
@@ -1839,7 +1891,7 @@ async function startBot() {
           }
           if (clean.startsWith("!retomar ")) {
             var numR = clean.replace("!retomar ", "").replace(/[^0-9]/g, "");
-            if (numR) { humanTakeover.delete(numR + "@s.whatsapp.net"); await botSend(from, { text: "\u2705 Bot reativado para " + numR }); }
+            if (numR) { retomarAtendimento(numR + "@s.whatsapp.net"); await botSend(from, { text: "\u2705 Bot reativado para " + numR }); }
             else await botSend(from, { text: "Use: !retomar 5531999999999" });
             continue;
           }
@@ -1865,14 +1917,15 @@ async function startBot() {
       // ===== FILTROS NORMAIS (apenas para mensagens nao-admin) =====
       if (msg.messageTimestamp && (Date.now() / 1000 - msg.messageTimestamp) > 60) continue;
       const perfilAtivo=perfis.get(from);
-      if(aguardandoRetorno.has(from) && isHumanTakeover(from) && text){
+      if(aguardandoRetorno.has(from) && isHumanTakeover(from,msg.key.remoteJidAlt) && text){
         const aviso=complementoAgenda(from,text);
         const proprio=destinoProprio(sock?.user);
         if(aviso && proprio && proprio!==from && !isAdmin)await botSend(proprio,{text:aviso});
         if(!privacidade(clean))continue;
       }
-      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
-      if (isHumanTakeover(msg.key.remoteJid) && !privacidade(clean)) continue;
+      if (isHumanTakeover(from,msg.key.remoteJidAlt) && !privacidade(clean)) continue;
+      if(confirmacaoSemPergunta(text,msg.message,perfilAtivo))continue;
+      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
           await botSend(from,{text:"Olá! Sou o assistente virtual de Adenilson Ribeiro. Pode me dizer por escrito o assunto do contato, sem enviar dados pessoais? Se preferir falar diretamente com Adenilson, digite 6."});
@@ -1951,7 +2004,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
         if (clean.startsWith("!retomar ")) {
           var numR = clean.replace("!retomar ", "").replace(/[^0-9]/g, "");
           if (numR) {
-            humanTakeover.delete(numR + "@s.whatsapp.net");
+            retomarAtendimento(numR + "@s.whatsapp.net");
             response = "\u2705 Bot reativado para " + numR + ". O bot voltar\u00e1 a responder.";
           } else { response = "Use: !retomar 5531999999999"; }
           await botSend(from, { text: response });
@@ -2071,6 +2124,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
         }
       }
       let notaPessoal=null;
+      if(isHumanTakeover(from,msg.key.remoteJidAlt) && !privacidade(clean))continue;
       if (rota.pausa) {
         const destino=destinoProprio(sock?.user);
         if(destino && !isAdmin && from!==destino && !isIgnoredJid(from) && !isIgnoredJid(msg.key.remoteJidAlt||"")){
@@ -2079,11 +2133,11 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
         }
         if (!saida.includes(prazoPessoal) && /Pré-cadastro para conferência|fará a confirmação pessoalmente|deixe os detalhes para a conversa pessoal/.test(saida)) saida+="\n\n"+prazoPessoal;
         if(!isAdmin)saida+=agendarRetorno(from,proto.protocol,rota.motivo,perfis.get(from));
-        humanTakeover.set(from,Date.now());
+        pausarAtendimento(msg.key);
         conversationHistory.delete(from);
         perfis.delete(from);
       }
-      if (!isHumanTakeover(from) || rota.pausa || privacidade(clean)) {
+      if (!isHumanTakeover(from,msg.key.remoteJidAlt) || rota.pausa || privacidade(clean)) {
         const enviada=await botSend(from,{text:saida});
         if(enviada && rota.encerrado)encerrarSemRepasse(from);
         if(notaPessoal && destinoProprio(sock?.user)===notaPessoal.destino){
@@ -2194,7 +2248,7 @@ http.createServer(async function(req, res) {
   }
   if (url.pathname === "/admin/retomar") {
     var numRet = url.searchParams.get("num");
-    if (numRet) { humanTakeover.delete(numRet.replace(/[^0-9]/g, "") + "@s.whatsapp.net"); }
+    if (numRet) { retomarAtendimento(numRet.replace(/[^0-9]/g, "") + "@s.whatsapp.net"); }
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     return res.end(JSON.stringify({ ok: true, retomado: numRet }));
   }
