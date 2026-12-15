@@ -1238,7 +1238,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v60-pausa-persistente";
+const BOT_REVISION = "v61-prestadores";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1391,17 +1391,27 @@ function salvarPausas(){
 function limparPausas(){
   let mudou=false;
   for(const [k,t] of Object.entries(pausas.itens))if(!(t.fim>Date.now())){delete pausas.itens[k];mudou=true;}
-  for(const [k,ts] of humanTakeover)if(Date.now()-ts>=7200000)humanTakeover.delete(k);
+  for(const k of humanTakeover.keys())if(!pausas.itens[marcaPausa(k)])humanTakeover.delete(k);
   if(mudou)salvarPausas();
 }
 limparPausas();
 setInterval(limparPausas,60000).unref();
-function pausarAtendimento(key,manual=false){
+function pedidoAoPrestador(mensagem){
+  const s=removeAccents(String(mensagem?.conversation||mensagem?.extendedTextMessage?.text||mensagem?.imageMessage?.caption||"").toLowerCase()).replace(/\s+/g," ");
+  if(/\b(?:cnpj|balanco|declaracao|imposto|contabilidade|escrituracao|consulta|honorarios|laudo|processo|guia)\b/.test(s))return false;
+  const pedido=/\b(?:da (?:pra|para)|consegue[m]?|pode[m]?|preciso (?:que|de)|quanto (?:fica|custa|cobra)|quero (?:marcar|agendar)|tem horario)\b/.test(s);
+  const servico=/\b(?:lavar|lavagem|higienizar|consertar|instalar|montar|buscar|retirar|revisar|entregar|liberar|arrumar|trocar|revisao)\b/.test(s);
+  const objeto=/\b(?:carro|veiculo|moto|automovel|caminhonete|duster|pneu[s]?|oleo|freios?|bateria|ar condicionado|geladeira|maquina|computador|impressora|notebook|celular|encomenda|mercadoria|pedido|moveis)\b/.test(s);
+  return pedido && servico && (objeto || /\b(?:lavar|consertar|higienizar|trocar o oleo|liberar ate \d{1,2}h)\b/.test(s));
+}
+function pausarAtendimento(key,manual=false,prestador=false){
   const ids=[...new Set([key.remoteJid,key.remoteJidAlt].filter(Boolean).map(normalizarPausa))];
   const ts=Date.now(), grupo=ids.map(x=>pausas.itens[marcaPausa(x)]?.grupo).find(Boolean)||criptoEntrevista.randomBytes(12).toString("hex");
+  const fim=Math.max(ts+(prestador?86400000:7200000),...ids.map(id=>pausas.itens[marcaPausa(id)]?.fim||0));
+  for(const t of Object.values(pausas.itens))if(t.grupo===grupo){t.fim=fim;t.inicio=ts;}
   for(const id of ids){
     humanTakeover.set(id,ts);
-    pausas.itens[marcaPausa(id)]={grupo,fim:ts+7200000};
+    pausas.itens[marcaPausa(id)]={grupo,fim,inicio:ts};
     if(manual){aguardandoRetorno.delete(id);perfis.delete(id);conversationHistory.delete(id);}
   }
   salvarPausas();
@@ -1418,12 +1428,17 @@ function isHumanTakeover(jid,alt){
   return [jid,alt].filter(Boolean).some(id=>{
     const fim=pausas.itens[marcaPausa(id)]?.fim;
     if(!(fim>Date.now()))return false;
-    humanTakeover.set(normalizarPausa(id),fim-7200000);
+    humanTakeover.set(normalizarPausa(id),pausas.itens[marcaPausa(id)].inicio||fim-7200000);
     return true;
   });
 }
 function confirmacaoSemPergunta(texto,mensagem,perfil){
   const s=removeAccents(texto.toLowerCase()).trim().replace(/[\s!.,👍🏻🏼🏽🏾🏿✅🤝🙏]+$/gu,"");
+  const resposta=/^(?:consigo|conseguimos|posso|podemos|da (?:pra|para) fazer|pode deixar|pode trazer|pode vir|fica pronto|estara pronto|nao consigo)(?:,? sim)?$/;
+  const hora=/^(?:(?:hoje|amanha) )?(?:(?:depois|antes|a partir)(?: d[ae]s?)? |(?:as|ate|por volta das) )?(?:[01]?\d|2[0-3])(?:h(?:[0-5]\d)?|:[0-5]\d| horas?)(?: (?:da tarde|da manha|da noite|hoje|amanha))?$/;
+  if(!perfil||Date.now()-perfil.ts>=1800000){
+    if(resposta.test(s)||hora.test(s)||pedidoAoPrestador(mensagem?.extendedTextMessage?.contextInfo?.quotedMessage)&&/^(?:sim|nao|pode ser|da sim|claro|sem problema)$/.test(s))return true;
+  }
   if(!/^(?:combinado|fechado|de acordo|tudo combinado|ok|certo|perfeito|entendido|ta bom|beleza|aceito|confirmado|confirmo|sim)(?:[, ]+(?:muito )?obrigad[oa])?$/.test(s))return false;
   const citado=mensagem?.extendedTextMessage?.contextInfo?.quotedMessage;
   const proposta=citado?.conversation||citado?.extendedTextMessage?.text||"";
@@ -1831,7 +1846,7 @@ async function startBot() {
           // Só ativar pausa se NÃO foi o bot que enviou
           var isAdminJid = ADMIN_JIDS.has(msg.key.remoteJid.replace(/:\d+(?=@)/, ""));
           if (!botSentMessages.has(msg.key.id) && !isAdminJid) {
-            pausarAtendimento(msg.key,true);
+            pausarAtendimento(msg.key,true,pedidoAoPrestador(msg.message));
             console.log("Evento de atendimento.");
           }
         }
@@ -1898,7 +1913,7 @@ async function startBot() {
           if (clean === "!pausados") {
             var pausadosLista = [];
             var agoraP = Date.now();
-            humanTakeover.forEach(function(t, jid){ if (agoraP - t < 2*60*60*1000) pausadosLista.push(jid.replace("@s.whatsapp.net","")); });
+            humanTakeover.forEach(function(t, jid){ if (isHumanTakeover(jid)) pausadosLista.push(jid.replace("@s.whatsapp.net","")); });
             var NL2 = String.fromCharCode(10);
             await botSend(from, { text: "Pausados (" + pausadosLista.length + "):" + NL2 + (pausadosLista.length ? pausadosLista.join(NL2) : "Nenhum pausado.") });
             continue;
@@ -2015,7 +2030,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
           var pausados = [];
           var agora = Date.now();
           humanTakeover.forEach(function(ts, jid) {
-            if ((agora - ts) < 7200000) {
+            if (isHumanTakeover(jid)) {
               var min = Math.round((agora - ts) / 60000);
               pausados.push(jid.replace("@s.whatsapp.net", "") + " (" + min + "min)");
             }
@@ -2238,7 +2253,7 @@ http.createServer(async function(req, res) {
     var pausados = [];
     var agora = Date.now();
     humanTakeover.forEach(function(ts, jid) {
-      if ((agora - ts) < 7200000) {
+      if (isHumanTakeover(jid)) {
         var min = Math.round((agora - ts) / 60000);
         pausados.push({ numero: jid.replace("@s.whatsapp.net", ""), minutos: min });
       }
