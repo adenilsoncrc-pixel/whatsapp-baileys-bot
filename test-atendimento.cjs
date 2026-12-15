@@ -7,6 +7,28 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+for(const conhecido of [false,true]){
+  const id="caso57"+conhecido;
+  const contato=x=>t(id,x,"Jéssica Andrade Dra",conhecido);
+  assert.match(contato("Bom dia").res,/Jéssica/);
+  const cortesia=contato("Tudo bem?").res;
+  assert.match(cortesia,/Tudo bem por aqui, Jéssica/);
+  assert.doesNotMatch(cortesia,/escopo|pular|documentos|assunto/);
+  const andamento=contato("Quando o cnpj fica pronto?");
+  assert.match(andamento.res,/última etapa/);
+  assert.doesNotMatch(andamento.res,/3 dias|18|R\$|pular|escopo/);
+  const ret=contato("Já paguei a guia");
+  assert.equal(ret.motivo,"andamento");
+  assert.match(ret.res,/30 horas úteis.*não para a emissão/);
+  assert.match(ctx.resumoInterno(vm.runInContext('perfis.get("'+id+'")',ctx),"P57",ret.motivo),/compensação a conferir/);
+}
+assert.match(t("primeira57","Tudo bem?").res,/Tudo bem por aqui/);
+assert.match(t("indicacao57","Minha irmã está precisando").res,/confiança e a indicação/);
+assert.match(t("indicacao57","Pega ela também").res,/própria pessoa/);
+assert.doesNotMatch(t("indicacao57","Joice ferreira").res,/Joice|telefone|CPF/);
+assert.equal(t("reservado57","Quando o CNPJ fica pronto na OAB?").motivo,"reservado");
+assert.match(t("naosei57","Meu CNPJ já saiu?").res,/última etapa/);
+assert.equal(t("naosei57","Não sei").motivo,"andamento");
 const consulta56=x=>t("consulta56",x,"Ana Silva");
 assert.doesNotMatch(consulta56("Quanto custa a consulta online?").res,/R\$|5561/);
 const valor56=consulta56("Empresarial").res;

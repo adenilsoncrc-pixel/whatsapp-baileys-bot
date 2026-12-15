@@ -433,7 +433,8 @@ function complementoAgenda(id,texto,agora=Date.now()){
 }
 setInterval(()=>{for(const [id,a] of aguardandoRetorno)if(Date.now()-a.ts>=7200000)aguardandoRetorno.delete(id);},600000).unref();
 function nomeSeguro(valor, perfil) {
-  const s=String(valor||"").normalize("NFC").trim();
+  const bruto=String(valor||"").normalize("NFC").trim();
+  const s=perfil?bruto.replace(/^dra?\.?\s+|\s+dra?\.?$/gi,"").trim():bruto;
   if(!/^\p{L}{2,22}(?:[-'’]\p{L}+)*(?: \p{L}{2,22}){0,4}$/u.test(s)) return "";
   if(perfil && (!s.includes(" ") || s===s.toUpperCase())) return "";
   if(/\b(dr|dra|prof|loja|empresa|clinica|consultorio|contabilidade|servicos|comercial|assessoria|advocacia|advogado|advogada|engenharia|imoveis|ltda|grupo|familia|atendimento|financeiro|vendas|suporte|cliente|contato|deus|paz|amor|vida|nao|prefiro|obrigado|obrigada|sim|oi|ola|menu|quero|preciso|tenho|meu|minha|por|favor|sou|contador|perito|ajuda|orcamento|consulta|pericia|valor|mei|preco|agendar|imposto|terapia|laudo|certidao|irpf|agendamento|psicanalise|diligencia|contabil)\b/.test(removeAccents(s.toLowerCase()))) return "";
@@ -711,6 +712,19 @@ function triagem(id,texto,perfil,conhecido=false){
   const anterior=perfis.get(id);
   const s=removeAccents(texto.trim().toLowerCase());
   const ativo=anterior && Date.now()-anterior.ts<1800000;
+  const cordial=/^(?:(?:oi+|ola|bom dia|boa tarde|boa noite|uai|opa)[!, .]*)*(?:tudo (?:bem|bom|certo|otimo|tranquilo|bao|joia|em ordem)|como (?:vai|voce esta|esta voce|ce ta|oce ta)|e (?:voce|vc)|bao demais)(?:[!,?. ]*e (?:voce|vc))?[?!. ]*$/.test(s);
+  if(ativo && cordial){
+    anterior.ts=Date.now();
+    return {res:"Tudo bem por aqui"+(anterior.nome?", "+anterior.nome:"")+"! Obrigado por perguntar. E com você?",pausa:false};
+  }
+  if(ativo && /^(?:tudo (?:bem|otimo|certo)|(?:estou |to )?bem|tambem|tudo bem tambem)[,!. ]*(?:gracas a deus|obrigad[oa]|tambem)[!. ]*$/.test(s)){
+    return {res:"Que bom! Fique à vontade para continuar.",pausa:false};
+  }
+  if(!ativo && cordial && /tudo (?:bem|bom|certo|otimo|tranquilo)|como (?:vai|voce esta|esta voce)|^e (?:voce|vc)/.test(s)){
+    const saudacao=processarTriagem(id,"Olá",perfil,conhecido);
+    saudacao.res=saudacao.res.replace("Sou o assistente","Tudo bem por aqui, obrigado por perguntar. Sou o assistente");
+    return saudacao;
+  }
   if(!ativo && /^(?:(?:oi|ola|bom dia|boa tarde|boa noite|uai|opa)[!, .]*)*(?:tudo (?:bao|joia|em ordem)|como (?:ce|oce) ta|bao demais)[?!. ]*$/.test(s)){
     const saudacao=processarTriagem(id,"Olá",perfil,conhecido);
     saudacao.res=saudacao.res.replace("Sou o assistente","Tudo em ordem por aqui. Sou o assistente");
@@ -772,7 +786,7 @@ function triagem(id,texto,perfil,conhecido=false){
   }
   if(r.pausa){
     const sigilo=privacidade(s)==="direito"||protegido && !/^(6|atendente|humano)$/.test(s)||/SAMU|privacidade|sessões|questões clínicas/.test(r.res)||/^(8|9)$/.test(s)||r.res.endsWith(pessoal);
-    r.motivo=privacidade(s)==="direito"?"privacidade":/SAMU/.test(r.res)?"prioridade":sigilo?"reservado":c?.horario?"agenda":c?.propostaSolicitada?"proposta":"pessoal";
+    r.motivo=privacidade(s)==="direito"?"privacidade":/SAMU/.test(r.res)?"prioridade":sigilo?"reservado":r.acompanhar?"andamento":c?.horario?"agenda":c?.propostaSolicitada?"proposta":"pessoal";
   }
   return r;
 }
@@ -782,7 +796,9 @@ function resumoInterno(c,protocolo,motivo,agora=new Date()){
   const dados=c?.balanco?.dados||c?.entrevista?.dados||{};
   const rotulos={assunto:"Pedido",tipo:"Perfil",entidade:"Entidade",periodo:"Período",destino:"Finalidade",exigencias:"Exigências",registros:"Escrituração",base:"Situação",regime:"Regime",produto:"Entrega",volume:"Volume",equipe:"Folha",estrutura:"Estrutura",cidade:"Município",modalidade:"Modalidade",faltantes:"Itens faltantes",prazo:"Prazo solicitado"};
   const acao={privacidade:"Verificar identidade e avaliar o pedido de privacidade.",prioridade:"Revisar imediatamente a conversa original.",reservado:"Ler a conversa original e responder em caráter reservado.",agenda:"Verificar disponibilidade e confirmar ou sugerir outro horário.",proposta:"Conferir escopo, disponibilidade e honorários antes de enviar proposta.",pessoal:"Ler a conversa e responder pessoalmente."};
+  acao.andamento="Conferir o andamento do CNPJ e as pendências antes de informar uma previsão.";
   const linhas=["*Atendimento pessoal | "+seguro(protocolo)+"*",agora.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" (Brasília)","Decisão: "+(acao[motivo]||acao.pessoal)];
+  if(motivo==="andamento")return linhas.concat("Etapa declarada: "+(c?.etapaCnpj||"não informada")+". Sem verificação no órgão.","Retorno solicitado: "+(c?.retorno||"a informar")+".").join("\n");
   if(!["prioridade","privacidade"].includes(motivo))linhas.push("Retorno solicitado: "+(c?.retorno||"a informar")+". Sem horário confirmado.");
   if(reservado)return linhas.concat("Conteúdo preservado. Localize a conversa pelo protocolo.").join("\n");
   const pend=[];
@@ -857,6 +873,32 @@ function processarTriagem(id, texto, perfil, conhecido=false) {
   const ramo=ramoHonorarios(s);
   if(ramo==="pessoal"||/^(6|8)$|\b(atendente|humano|falar com uma pessoa|quero atendimento pessoal|falar com (?:o )?adenilson)\b/.test(s))return fixo(pessoal,true);
   if(ramo==="clinico" && /honorario|quanto|preco|valor|custa/.test(s))return fixo("Os valores das sessões são tratados em particular com Adenilson. Não é preciso relatar questões clínicas aqui. "+prazoPessoal,true);
+  if(!ramo && !/ansiedade|depressao|panico|sofrimento|psicolog|falar com|atendimento pessoal/.test(s) && /\b(?:minha irma|meu irmao|minha amiga|meu amigo|meu marido|minha esposa|minha filha|meu filho) (?:tambem )?(?:esta precisando|ta precisando|precisa|quer atendimento)|^(?:pega|atende|pode atender) (?:ela|ele) tambem\b/.test(s)){
+    if(c.indicacao)return {res:"A própria pessoa pode chamar por aqui para explicar o que precisa.",pausa:false};
+    c.indicacao=true;
+    return fixo("Agradeço a confiança e a indicação"+voc+"! Pode passar este contato à pessoa interessada. Assim, ela fala diretamente conosco, sem precisar compartilhar dados dela por aqui.");
+  }
+  if(c.indicacao){
+    delete c.indicacao;
+    if(!ramo && /^\p{Lu}\p{L}+(?: \p{L}+){1,3}$/u.test(texto.trim()) && !/preciso|quero|urgente|prazo|falar|agend|obrigad|atendimento|psicolog|ansiedade|depressao|panico|sofrimento|consulta|como |quando |bom dia|boa tarde|boa noite/.test(s))return fixo("Quando a pessoa entrar em contato, vamos ouvir o que precisa. Posso ajudar você em mais alguma coisa?");
+  }
+  if(!c.cadastro && !c.balanco && !c.decisao && !["pessoal","clinico"].includes(ramo) && !/ansiedade|depressao|panico|sofrimento|psicolog|falar com|atendimento pessoal/.test(s)){
+    const andamento=/\bcnpj\b/.test(s) && /\b(fica pronto|ficou pronto|esta pronto|ja saiu|quando sai|vai sair|previsao|andamento|como (?:anda|esta)|novidade|foi liberado|ja foi emitido|ja esta pronto)\b/.test(s);
+    if(andamento || c.acompanhaCnpj && !/^(obrigad[oa]|valeu|resolvido|era so isso)|\b(?:outro assunto|mudar de assunto|consulta|balanco|irpf|pericia)\b/.test(s)){
+      if(/^(?:ainda )?nao (?:dei|demos) entrada|^ainda vou abrir|^quero abrir/.test(s)){
+        delete c.acompanhaCnpj;
+        return entrevistaInicial(c,"quero abrir uma empresa","Quero abrir uma empresa",false,intro);
+      }
+      const etapa=/nao paguei|guia (?:em aberto|pendente)|aguardando (?:a )?guia/.test(s)?"guia pendente":/paguei|pagamos|guia paga|pagamento efetuado/.test(s)?"pagamento informado, compensação a conferir":/protocolei|protocolado|dei entrada|em analise/.test(s)?"pedido apresentado":/jucemg/.test(s)?"JUCEMG mencionada":"";
+      if(!c.acompanhaCnpj && !etapa){
+        c.acompanhaCnpj=true;
+        return fixo("Para saber quando o CNPJ ficará pronto, é preciso conferir o andamento do pedido. Você sabe qual foi a última etapa: envio dos documentos, emissão da guia ou pagamento? Se não souber, pode dizer “não sei”. Não precisa enviar documentos.");
+      }
+      c.etapaCnpj=etapa||"a conferir na conversa";
+      return {...fixo("Adenilson vai conferir o andamento antes de informar uma previsão. "+prazoPessoal+" Esse prazo é para o retorno, não para a emissão do CNPJ.",true),acompanhar:true};
+    }
+    delete c.acompanhaCnpj;
+  }
   if(ramo!=="clinico" && !/psicolog|ansiedade|depressao|sofrimento|panico/.test(s)){
     const consulta=consultaInicial(c,s,fixo);
     if(consulta)return consulta;
@@ -1145,7 +1187,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v56-consulta-empresarial";
+const BOT_REVISION = "v57-acompanhamento-cnpj";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1778,7 +1820,7 @@ async function startBot() {
         if(aviso && proprio && proprio!==from && !isAdmin)await botSend(proprio,{text:aviso});
         if(!privacidade(clean))continue;
       }
-      if (!privacidade(clean) && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
+      if (!privacidade(clean) && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (isHumanTakeover(msg.key.remoteJid) && !privacidade(clean)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
