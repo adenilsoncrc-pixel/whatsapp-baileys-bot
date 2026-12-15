@@ -432,7 +432,7 @@ function complementoAgenda(id,texto,agora=Date.now()){
 setInterval(()=>{for(const [id,a] of aguardandoRetorno)if(Date.now()-a.ts>=7200000)aguardandoRetorno.delete(id);},600000).unref();
 function nomeSeguro(valor, perfil) {
   const bruto=String(valor||"").normalize("NFC").trim();
-  const s=perfil?bruto.replace(/^dra?\.?\s+|\s+dra?\.?$/gi,"").trim():bruto;
+  const s=perfil?bruto.replace(/^dra?\.?\s+|\s+dra?\.?$/gi,"").replace(/^(\p{Lu}\p{Ll}{2,20} (?:do|da) \p{Lu}\p{Ll}{2,20}) (?:Sócios|Socios) (?:LTDA|Ltda)\.?$/u,"$1").trim():bruto;
   if(!/^\p{L}{2,22}(?:[-'’]\p{L}+)*(?: \p{L}{2,22}){0,4}$/u.test(s)) return "";
   if(perfil && (!s.includes(" ") || s===s.toUpperCase())) return "";
   if(/\b(dr|dra|prof|loja|empresa|clinica|consultorio|contabilidade|servicos|comercial|assessoria|advocacia|advogado|advogada|engenharia|imoveis|ltda|grupo|familia|atendimento|financeiro|vendas|suporte|cliente|contato|deus|paz|amor|vida|nao|prefiro|obrigado|obrigada|sim|oi|ola|menu|quero|preciso|tenho|meu|minha|por|favor|sou|contador|perito|ajuda|orcamento|consulta|pericia|valor|mei|preco|agendar|imposto|terapia|laudo|certidao|irpf|agendamento|psicanalise|diligencia|contabil)\b/.test(removeAccents(s.toLowerCase()))) return "";
@@ -706,11 +706,56 @@ function consultaInicial(c,s,fixo){
   c.agenda=true;
   return fixo("Qual dia e horário você prefere para a consulta empresarial? A disponibilidade ainda depende de confirmação.");
 }
+function acompanharBaixa(c,s,voc,fixo){
+  const relato=/\b(?:empresa|cnpj|mei|firma|sociedade)\b.{0,60}\b(?:encerrou|encerraram|encerramos|fechou|fechamos|deu baixa|deram baixa|baixou|encerrad[ao]|baixad[ao])\b|\b(?:encerrou|encerramos|encerraram|fechou|deu baixa|deram baixa|ja baixei|apos a baixa|depois da baixa)\b.{0,40}\b(?:empresa|cnpj|mei|firma|sociedade)\b/.test(s);
+  if(!c.posBaixa && !relato)return;
+  if(/^(?:obrigad[oa]|valeu|encerrar|resolvido|agendar|5|9|ok)[!. ]*$|outro assunto|mudar de assunto|quero abrir|ainda nao (?:encerrou|fechou|deu baixa)|nao foi (?:encerrada|baixada)|perguntar outra coisa/.test(s)){
+    delete c.posBaixa;return;
+  }
+  if(perguntaRetorno(s))return;
+  const inicio=!c.posBaixa;
+  const b=c.posBaixa ||= {};
+  const ano=s.match(/\b(?:encerrad[ao]|baixad[ao]|encerrou|fechou|deu baixa|baixa|encerramento) (?:em |foi em )?((?:19|20)\d{2})\b/)?.[1] ||
+    (b.pediuData?s.match(/^(?:em |foi em |acho que em )?((?:19|20)\d{2})[.! ]*$/)?.[1]:null);
+  if(ano)b.ano=ano;
+  const prefixo=inicio?"Entendi"+voc+". ":"";
+  const incerto=/nao sei|nao lembro|prefiro nao|^pular|nao tenho certeza/.test(s);
+  const tema=/cobranca|boleto|debito|divida|multa|cobrando/.test(s)?"cobrança":/comprovante|certidao|distrato|documento|segunda via/.test(s)?"documentação":/pendencia|irregular|ainda (?:consta|aparece)|continua ativ|situacao cadastral/.test(s)?"situação cadastral":/declaracao|obrigacao/.test(s)?"declarações":"";
+  if(tema)b.tema=tema;
+  const origem=s.match(/\b(?:receita federal|receita estadual|prefeitura|jucemg|banco|fornecedor|estado|municipio|secretaria da fazenda)\b/);
+  if(origem)b.origem=origem[0].replace("municipio","município");
+  if(b.pediuPeriodo || /periodo|referente|refere a|competencia/.test(s)){
+    if(/\b(depois|apos|posterior)\b/.test(s))b.periodo="após a baixa";
+    if(/\b(antes|anterior)\b/.test(s))b.periodo="antes da baixa";
+    if(b.pediuPeriodo && !ano && !b.periodo)b.periodo=s.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  }
+  if(!b.tema){
+    if(inicio)return fixo(prefixo+"O que você precisa esclarecer sobre a empresa que foi encerrada? Pode ser o comprovante da baixa, uma cobrança que chegou depois ou outra questão.");
+    b.tema=incerto?"a esclarecer":"outra questão, consultar a conversa";
+  }
+  if(!incerto && b.tema==="cobrança" && !b.origem && !b.pediuOrigem){
+    b.pediuOrigem=true;
+    return fixo(prefixo+"Quem enviou a cobrança? Basta indicar o órgão ou o tipo de remetente, sem enviar o boleto.");
+  }
+  if(!incerto && b.tema==="cobrança" && !b.periodo && !b.pediuPeriodo){
+    b.pediuPeriodo=true;
+    return fixo("A cobrança se refere a um período anterior ou posterior à baixa? O que importa aqui é o período cobrado, não a data em que a mensagem chegou.");
+  }
+  if(!incerto && !b.pediuData && !b.ano){
+    b.pediuData=true;
+    return fixo(prefixo+"Para localizar o atendimento, você se lembra do ano aproximado do encerramento? Se não lembrar, pode dizer “não sei”.");
+  }
+  return {...fixo("Vou deixar a dúvida para Adenilson conferir no histórico do atendimento. Não precisa enviar documentos agora. "+prazoPessoal,true),baixa:true};
+}
 function triagem(id,texto,perfil,conhecido=false){
   if(texto.trim()==="0")texto="6";
   const anterior=perfis.get(id);
   const s=removeAccents(texto.trim().toLowerCase());
   const ativo=anterior && Date.now()-anterior.ts<1800000;
+  if(ativo && /^(bom dia|boa tarde|boa noite)[!. ]*$/.test(s)){
+    anterior.ts=Date.now();
+    return {res:s[0].toUpperCase()+s.slice(1).replace(/[!. ]+$/,"")+(anterior.nome?", "+anterior.nome:"")+"! Fique à vontade.",pausa:false};
+  }
   const cordial=/^(?:(?:oi+|ola|bom dia|boa tarde|boa noite|uai|opa)[!, .]*)*(?:tudo (?:bem|bom|certo|otimo|tranquilo|bao|joia|em ordem)|como (?:vai|voce esta|esta voce|ce ta|oce ta)|e (?:voce|vc)|bao demais)(?:[!,?. ]*e (?:voce|vc))?[?!. ]*$/.test(s);
   if(ativo && cordial){
     anterior.ts=Date.now();
@@ -785,7 +830,7 @@ function triagem(id,texto,perfil,conhecido=false){
   }
   if(r.pausa){
     const sigilo=privacidade(s)==="direito"||protegido && !/^(6|atendente|humano)$/.test(s)||/SAMU|privacidade|sessões|questões clínicas/.test(r.res)||/^(8|9)$/.test(s)||r.res.endsWith(pessoal);
-    r.motivo=privacidade(s)==="direito"?"privacidade":/SAMU/.test(r.res)?"prioridade":sigilo?"reservado":r.acompanhar?"andamento":c?.horario?"agenda":c?.propostaSolicitada?"proposta":"pessoal";
+    r.motivo=privacidade(s)==="direito"?"privacidade":/SAMU/.test(r.res)?"prioridade":sigilo?"reservado":r.baixa?"baixa":r.acompanhar?"andamento":c?.horario?"agenda":c?.propostaSolicitada?"proposta":"pessoal";
   }
   return r;
 }
@@ -796,10 +841,15 @@ function resumoInterno(c,protocolo,motivo,agora=new Date()){
   const rotulos={assunto:"Pedido",tipo:"Perfil",entidade:"Entidade",periodo:"Período",destino:"Finalidade",exigencias:"Exigências",registros:"Escrituração",base:"Situação",regime:"Regime",produto:"Entrega",volume:"Volume",equipe:"Folha",estrutura:"Estrutura",cidade:"Município",modalidade:"Modalidade",faltantes:"Itens faltantes",prazo:"Prazo solicitado"};
   const acao={privacidade:"Verificar identidade e avaliar o pedido de privacidade.",prioridade:"Revisar imediatamente a conversa original.",reservado:"Ler a conversa original e responder em caráter reservado.",agenda:"Verificar disponibilidade e confirmar ou sugerir outro horário.",proposta:"Conferir escopo, disponibilidade e honorários antes de enviar proposta.",pessoal:"Ler a conversa e responder pessoalmente."};
   acao.andamento="Conferir o andamento do CNPJ e as pendências antes de informar uma previsão.";
+  acao.baixa="Conferir o histórico e a autorização do solicitante antes de responder sobre a baixa.";
   const linhas=["*Atendimento pessoal | "+seguro(protocolo)+"*",agora.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" (Brasília)","Decisão: "+(acao[motivo]||acao.pessoal)];
   if(motivo==="andamento")return linhas.concat("Etapa declarada: "+(c?.etapaCnpj||"não informada")+". Sem verificação no órgão.","Retorno solicitado: "+(c?.retorno||"a informar")+".").join("\n");
   if(!["prioridade","privacidade"].includes(motivo))linhas.push("Retorno solicitado: "+(c?.retorno||"a informar")+". Sem horário confirmado.");
   if(reservado)return linhas.concat("Conteúdo preservado. Localize a conversa pelo protocolo.").join("\n");
+  if(motivo==="baixa"){
+    const b=c.posBaixa;
+    return linhas.concat("Contato: "+(seguro(c.nome)||"não identificado"),"Encerramento relatado, não verificado. Ano: "+(b.ano||"a confirmar"),"Dúvida: "+b.tema,...(b.tema==="cobrança"?["Origem: "+(b.origem||"a confirmar"),"Período cobrado: "+(b.periodo||"a confirmar")]:[])).join("\n");
+  }
   const pend=[];
   if(c?.nome)linhas.push("Primeiro nome (não verificado): "+seguro(c.nome));
   linhas.push("Serviço: "+(c?.balanco?"Balanço e demonstrativos":seguro(c?.area)||"não especificado"));
@@ -882,6 +932,8 @@ function processarTriagem(id, texto, perfil, conhecido=false) {
     if(!ramo && /^\p{Lu}\p{L}+(?: \p{L}+){1,3}$/u.test(texto.trim()) && !/preciso|quero|urgente|prazo|falar|agend|obrigad|atendimento|psicolog|ansiedade|depressao|panico|sofrimento|consulta|como |quando |bom dia|boa tarde|boa noite/.test(s))return fixo("Quando a pessoa entrar em contato, vamos ouvir o que precisa. Posso ajudar você em mais alguma coisa?");
   }
   if(!c.cadastro && !c.balanco && !c.decisao && !["pessoal","clinico"].includes(ramo) && !/ansiedade|depressao|panico|sofrimento|psicolog|falar com|atendimento pessoal/.test(s)){
+    const baixa=acompanharBaixa(c,s,voc,fixo);
+    if(baixa)return baixa;
     const andamento=/\bcnpj\b/.test(s) && /\b(fica pronto|ficou pronto|esta pronto|ja saiu|quando sai|vai sair|previsao|andamento|como (?:anda|esta)|novidade|foi liberado|ja foi emitido|ja esta pronto)\b/.test(s);
     if(andamento || c.acompanhaCnpj && !/^(obrigad[oa]|valeu|resolvido|era so isso)|\b(?:outro assunto|mudar de assunto|consulta|balanco|irpf|pericia)\b/.test(s)){
       if(/^(?:ainda )?nao (?:dei|demos) entrada|^ainda vou abrir|^quero abrir/.test(s)){
@@ -1186,7 +1238,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v58-enquete-contabil";
+const BOT_REVISION = "v59-pos-baixa";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1819,7 +1871,7 @@ async function startBot() {
         if(aviso && proprio && proprio!==from && !isAdmin)await botSend(proprio,{text:aviso});
         if(!privacidade(clean))continue;
       }
-      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
+      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (isHumanTakeover(msg.key.remoteJid) && !privacidade(clean)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){

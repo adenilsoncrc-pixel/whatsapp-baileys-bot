@@ -7,6 +7,26 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+for(const conhecido of [true,false]){
+  const id="baixa"+conhecido;
+  const h=x=>t(id,x,"Hebert do Fernando Sócios LTDA",conhecido);
+  h("Olá");
+  assert.match(h("Boa tarde").res,/Boa tarde, Hebert/);
+  const explicacao=h("Orientação sobre uma empresa que ele encerrou para nós");
+  assert.match(explicacao.res,/Hebert.*comprovante da baixa/);
+  assert.doesNotMatch(explicacao.res,/já foi feito|R\$|escopo/);
+  assert.match(h("Recebi uma cobrança depois da baixa").res,/Quem enviou/);
+  assert.match(h("Prefeitura").res,/período anterior/);
+  assert.match(h("2023").res,/ano aproximado/);
+  const fim=h("2024");
+  assert.equal(fim.motivo,"baixa");
+  const ficha=ctx.resumoInterno(vm.runInContext('perfis.get("'+id+'")',ctx),"B59",fim.motivo);
+  assert.match(ficha,/Ano: 2024[\s\S]*prefeitura[\s\S]*Período cobrado: 2023/);
+}
+assert.match(t("doc59","Preciso do comprovante da empresa encerrada").res,/ano aproximado/);
+assert.equal(t("doc59","Não sei").motivo,"baixa");
+assert.equal(t("jud59","Processo judicial sobre empresa encerrada").motivo,"reservado");
+assert.doesNotMatch(t("nova59","Quero encerrar uma empresa").res,/que foi encerrada/);
 for(const comando of ["0","6"]){
   const saida=t("enquete58"+comando,comando);
   assert.equal(saida.pausa,true);
