@@ -647,6 +647,66 @@ function temaExterno(s,area){
   const tipo=/preco|caro|orcamento|valor|honorarios/.test(s)?"Explique como delimitar o escopo antes de uma proposta, sem indicar valores.":/prazo|demora|urgente/.test(s)?"Como esclarecer urgência sem prometer entrega?":/document|comprovante|arquivo/.test(s)?"Explique como organizar registros sem solicitar anexos.":/diferenca|como funciona|o que e/.test(s)?"Explique brevemente a finalidade deste serviço e pergunte qual ponto merece aprofundamento.":"Faça uma pergunta breve para esclarecer a necessidade, sem pedir dados pessoais.";
   return {tema,tipo};
 }
+function consultaInicial(c,s,fixo){
+  const pedido=/\bconsultas?\b/.test(s) && !/\bconsulta (?:de |ao |do |a )?(?:cnpj|cpf|situacao|certidao|debito|pendencia|cadastro|protocolo)/.test(s);
+  if(!pedido && !c.consulta)return;
+  if(c.consulta && /^(?:cancelar|nao|agora nao|depois)[.! ]*$/.test(s)){
+    delete c.consulta;delete c.agenda;
+    return resolverNoBot("Tudo bem. Nenhuma consulta foi agendada.");
+  }
+  if(/^(?:6|8|9|0|cancelar|obrigad[oa]|valeu|encerrar|finalizar|resolvido|nao|agora nao)[.! ]*$|falar com|atendimento pessoal|conversar com|chame .*adenilson/.test(s)){
+    delete c.consulta;
+    return;
+  }
+  if(/\b(?:trabalhist\w*|litigio|societari\w*|contratu\w*|extrajudicial|familiar|penal|criminal|civel|clinica|emocional|psiquiatr\w*|saude|terapeut\w*|pericia\w*|laudo|perito|medic\w*)\b/.test(s)){
+    delete c.consulta;
+    return fixo(pessoal,true);
+  }
+  if(c.cadastro||c.balanco||c.decisao||perguntaRetorno(s))return;
+  const empresa=/\b(?:empresarial|empresariais|contabil|contabilidade|gestao empresarial|para (?:a |minha |a minha )?empresa)\b/.test(s);
+  const formato=/\b(?:video|online|on[- ]line|videoconferencia|virtual)\b/.test(s)?"vídeo on-line":/\baudio\b/.test(s)?"áudio gravado":/\bpresencial\b/.test(s)?"presencial":"";
+  const pix=/\bpix\b/.test(s);
+  const pediuChave=/\b(?:chave|qual (?:e )?o pix|(?:manda|mande|envie|passa|passe|informe) (?:o )?pix|como (?:pagar|pago) (?:por |via |com )?pix)\b/.test(s);
+  const valores=/\b(?:preco|valor|quanto|custa|honorarios|modalidades|formatos|desconto|abate|abatimento|compensa\w*)\b/.test(s);
+  if(!c.consulta && !empresa && !valores && !formato && !pix && /agendar|marcar/.test(s))return;
+  const q=c.consulta ||= {};
+  if(formato)q.formato=formato;
+  if(!q.empresarial && !empresa){
+    return fixo("Para indicar o atendimento adequado, qual é o assunto da consulta? Basta informar a área, sem enviar documentos ou detalhes pessoais.");
+  }
+  const inicio=!q.empresarial;
+  q.empresarial=true;
+  c.area="consulta empresarial";
+  delete c.pedirIA;
+  const tabela={
+    "áudio gravado":"Áudio gravado: a partir de R$ 150,00.",
+    "vídeo on-line":"Vídeo on-line ao vivo (cerca de 40 minutos): R$ 200,00. Se você contratar um serviço empresarial relacionado à consulta, os R$ 200,00 serão abatidos integralmente do valor desse serviço.",
+    "presencial":"Presencial (cerca de 40 minutos, em local a combinar): a partir de R$ 250,00."
+  };
+  if(pix && pediuChave && !inicio && q.formato && !/paguei|ja fiz|comprovante|estorno|reembolso|nao /.test(s)){
+    return fixo("Chave Pix da consulta empresarial (celular): (37) 98807-5561. Aguarde a confirmação de Adenilson sobre o valor e o atendimento antes de pagar. Confira o destinatário no aplicativo do banco. "+(c.agenda?"Qual dia e horário você prefere?":q.assunto?"Deseja solicitar o agendamento?":"Qual tema empresarial você deseja tratar?"));
+  }
+  if(/paguei|ja fiz o pix|comprovante|estorno|reembolso/.test(s))return fixo("A conferência do pagamento é pessoal. Não envie dados bancários aqui. "+prazoPessoal,true);
+  if(!inicio && q.formato==="vídeo on-line" && /desconto|abate|abatimento|compensa\w*/.test(s)){
+    return fixo("Os R$ 200,00 pagos pela consulta empresarial on-line serão abatidos integralmente do valor do serviço empresarial relacionado, se houver contratação. Não é um desconto adicional no preço da consulta. "+(c.agenda?"Que dia e horário você prefere?":q.assunto?"Deseja solicitar o agendamento?":"Qual questão empresarial você quer tratar?"));
+  }
+  if(inicio||formato||valores||pix||pedido){
+    const lista=q.formato&&!/modalidades|formatos|opcoes/.test(s)?tabela[q.formato]:Object.values(tabela).join("\n");
+    const adicional=q.formato==="vídeo on-line"?"":"\nPara áudio e atendimento presencial, o valor final e eventual compensação dependem da avaliação de Adenilson.";
+    const pergunta=!q.formato?"Qual modalidade você prefere?":q.assunto?"Deseja solicitar o agendamento?":"Em poucas palavras, qual questão da empresa você quer tratar? Não envie documentos.";
+    return fixo("Consulta empresarial\n"+lista+adicional+"\n\n"+pergunta);
+  }
+  if(c.agenda)return;
+  if(!q.formato)return fixo("Você prefere áudio gravado, vídeo on-line ou atendimento presencial?");
+  if(!q.assunto && !/^(?:sim|ok|agendar|marcar|quero agendar|pular)[!. ]*$/.test(s)){
+    if(s.includes("?")||/@|https?:|\d{6}|senha|cpf|cnpj/.test(s))return fixo("Para orientar o atendimento, pode indicar apenas o tema empresarial, sem dados pessoais?");
+    q.assunto=true;
+    return fixo("Anotei o tema na conversa. Deseja solicitar o agendamento?");
+  }
+  if(!q.assunto && !/^pular/.test(s))return fixo("Qual questão da empresa você deseja tratar? Se preferir explicar na consulta, escreva “pular”.");
+  c.agenda=true;
+  return fixo("Qual dia e horário você prefere para a consulta empresarial? A disponibilidade ainda depende de confirmação.");
+}
 function triagem(id,texto,perfil,conhecido=false){
   const anterior=perfis.get(id);
   const s=removeAccents(texto.trim().toLowerCase());
@@ -668,7 +728,8 @@ function triagem(id,texto,perfil,conhecido=false){
   const protegido=privacidade(s)||["pessoal","clinico"].includes(ramoHonorarios(s))||/suicid|me matar|tirar minha vida|nao quero viver|risco de vida|me machucar|atendente|humano|adenilson|^pare\b|^nao quero|^sair|^encerrar|^nao tenho interesse|ansiedade|panico|depressao|sofrimento|falar com/.test(s);
   const recusa=/\b(?:nao insista|nao me contate|nao envie|prefiro nao|sem cadastro|pular|depois|nao quero informar|nao vou informar|nao quero fornecer|encerrar|pare)\b/.test(s);
   if(ativo && anterior.cadastro && recusa && !protegido && /sem cadastro|nao vou informar|nao quero fornecer|nao quero informar|prefiro nao/.test(s))return proximoPasso(anterior,"Tudo bem. O restante do cadastro fica para depois.");
-  const desconto=/\b(desconto|abaix[ae] (?:o )?(?:valor|preco)|cobr[ea] a oferta|faz (?:mais barato|por menos)|reduz[ai]? (?:o )?(?:valor|preco))\b/.test(s);
+  const condicao=(/\bconsultas?\b/.test(s)||ativo&&anterior.consulta)&&/desconto/.test(s)&&!/exijo|extra|maior|mais desconto|outro desconto|adicional/.test(s);
+  const desconto=!condicao && /\b(desconto|abaix[ae] (?:o )?(?:valor|preco)|cobr[ea] a oferta|faz (?:mais barato|por menos)|reduz[ai]? (?:o )?(?:valor|preco))\b/.test(s);
   const prioridade=/\b(me (?:passa|passe|coloca|coloque) na frente|furar a fila|(?:quero|exijo|me de) prioridade|sou prioridade|pular a fila|me atend[ae] primeiro)\b/.test(s);
   const garantia=/\b(garant[ae]|garantir|promet[ae]|exijo garantia|confirma agora)\b/.test(s);
   const limite=desconto?"Não posso conceder desconto nem alterar honorários. Posso esclarecer o que está incluído no serviço. ":prioridade?"Não posso alterar a ordem de atendimento. A prioridade depende da avaliação de Adenilson. ":garantia?"Não posso garantir resultado, prazo ou contratação. É preciso avaliar o pedido primeiro. ":"";
@@ -710,7 +771,7 @@ function triagem(id,texto,perfil,conhecido=false){
     }
   }
   if(r.pausa){
-    const sigilo=privacidade(s)==="direito"||protegido && !/^(6|atendente|humano)$/.test(s)||/SAMU|privacidade|sessões|questões clínicas/.test(r.res)||/^(8|9)$/.test(s);
+    const sigilo=privacidade(s)==="direito"||protegido && !/^(6|atendente|humano)$/.test(s)||/SAMU|privacidade|sessões|questões clínicas/.test(r.res)||/^(8|9)$/.test(s)||r.res.endsWith(pessoal);
     r.motivo=privacidade(s)==="direito"?"privacidade":/SAMU/.test(r.res)?"prioridade":sigilo?"reservado":c?.horario?"agenda":c?.propostaSolicitada?"proposta":"pessoal";
   }
   return r;
@@ -729,6 +790,7 @@ function resumoInterno(c,protocolo,motivo,agora=new Date()){
   linhas.push("Serviço: "+(c?.balanco?"Balanço e demonstrativos":seguro(c?.area)||"não especificado"));
   if(c?.urgencia)linhas.push("Urgência informada, sem compromisso de entrega.");
   if(c?.horario)linhas.push("Preferência, sem reserva: "+c.horario);
+  if(c?.consulta?.empresarial)linhas.push("Formato: "+(c.consulta.formato||"a definir")+". Tema: "+(c.consulta.assunto?"consultar na conversa":"a esclarecer")+". Pagamento não verificado.");
   if(c?.escopo)linhas.push("Modalidade solicitada: "+c.escopo);
   if(c?.faixa)linhas.push("Faturamento: "+(c.faixaInformada?"consultar na conversa original":"não informado"));
   linhas.push(c?.decisao||c?.cadastro?"Resumo confirmado pelo contato, sem validação documental.":"Informações parciais, sem confirmação final.");
@@ -795,6 +857,10 @@ function processarTriagem(id, texto, perfil, conhecido=false) {
   const ramo=ramoHonorarios(s);
   if(ramo==="pessoal"||/^(6|8)$|\b(atendente|humano|falar com uma pessoa|quero atendimento pessoal|falar com (?:o )?adenilson)\b/.test(s))return fixo(pessoal,true);
   if(ramo==="clinico" && /honorario|quanto|preco|valor|custa/.test(s))return fixo("Os valores das sessões são tratados em particular com Adenilson. Não é preciso relatar questões clínicas aqui. "+prazoPessoal,true);
+  if(ramo!=="clinico" && !/psicolog|ansiedade|depressao|sofrimento|panico/.test(s)){
+    const consulta=consultaInicial(c,s,fixo);
+    if(consulta)return consulta;
+  }
   if(!c.cadastro && !c.balanco && !c.decisao && !c.entrevista?.objecao && !c.area && !ramo && /\b(honorarios?|quanto custa|qual o valor|qual o preco|quanto cobra|orcamento)\b/.test(s)){
     c.precificar=true;
     return fixo("A qual serviço se refere o pedido de honorários? Basta descrever o trabalho, sem enviar documentos.");
@@ -1079,7 +1145,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v55-firmeza-cordial";
+const BOT_REVISION = "v56-consulta-empresarial";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1712,7 +1778,7 @@ async function startBot() {
         if(aviso && proprio && proprio!==from && !isAdmin)await botSend(proprio,{text:aviso});
         if(!privacidade(clean))continue;
       }
-      if (!privacidade(clean) && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
+      if (!privacidade(clean) && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (isHumanTakeover(msg.key.remoteJid) && !privacidade(clean)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){

@@ -7,6 +7,32 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+const consulta56=x=>t("consulta56",x,"Ana Silva");
+assert.doesNotMatch(consulta56("Quanto custa a consulta online?").res,/R\$|5561/);
+const valor56=consulta56("Empresarial").res;
+assert.match(valor56,/40 minutos.*R\$ 200,00.*abatidos integralmente/);
+assert.doesNotMatch(valor56,/150,00|250,00|5561/);
+const abatimento56=consulta56("Tem desconto se contratar o serviço?").res;
+assert.match(abatimento56,/abatidos integralmente/);
+assert.notEqual(abatimento56,valor56);
+assert.match(consulta56("Quero desconto extra").res,/Não posso conceder/);
+assert.match(consulta56("Organizar o fluxo de caixa").res,/agendamento/);
+assert.match(consulta56("Qual a chave Pix?").res,/98807-5561.*confirmação/);
+assert.match(consulta56("Sim").res,/dia e horário/);
+assert.equal(consulta56("sexta às 15h").motivo,"agenda");
+assert.match(ctx.resumoInterno(vm.runInContext('perfis.get("consulta56")',ctx),"T56","agenda"),/vídeo on-line.*Pagamento não verificado/);
+assert.match(t("geral56","Quais os valores de consulta empresarial?").res,/150,00[\s\S]*200,00[\s\S]*250,00/);
+for(const [tipo,valor] of [["presencial","250,00"],["áudio","150,00"]]){
+  const msg=t(tipo+"56","Consulta empresarial por "+tipo).res;
+  assert.ok(msg.includes(valor));assert.doesNotMatch(msg,/200,00|5561/);
+}
+for(const assunto of ["jurídica","de psicanálise","com advogado","trabalhista","de terapia","clínica","de direito empresarial"]){
+  const id="reservado56"+assunto;
+  t(id,"Consulta empresarial online");
+  const z=t(id,"Consulta "+assunto+", qual o valor e a chave Pix?");
+  assert.equal(z.pausa,true,assunto);assert.doesNotMatch(z.res,/R\$|5561|desconto/);
+}
+assert.equal(t("geral56","Não").encerrado,true);
 assert.match(t("mg55","Bom dia, tudo bão?","João Silva").res,/João! Tudo em ordem por aqui/);
 assert.match(t("mg55b","Tudo joia?","João").res,/Tudo em ordem por aqui.*prefere/);
 assert.doesNotMatch(t("formal55","Bom dia","Ana").res,/Tudo em ordem por aqui/);
