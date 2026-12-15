@@ -7,6 +7,12 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+for(const comando of ["0","6"]){
+  const saida=t("enquete58"+comando,comando);
+  assert.equal(saida.pausa,true);
+  assert.match(saida.res,/atendimento pessoal/);
+  assert.doesNotMatch(saida.res,/avalie|encerrado/);
+}
 for(const conhecido of [false,true]){
   const id="caso57"+conhecido;
   const contato=x=>t(id,x,"Jéssica Andrade Dra",conhecido);

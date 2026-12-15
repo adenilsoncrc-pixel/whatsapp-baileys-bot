@@ -27,20 +27,20 @@ var enquetesEnviadas = {}; // { pollId: { cliente_numero, nome, tipo, opcoes, re
 // Templates de enquete (poll)
 var TEMPLATES_ENQUETE = {
   dia15: {
-    name: "[ADR Contabil] {nome}, sobre o honorario ({mes}/{ano} - vence dia 20):",
-    values: ["Ja paguei", "Vou pagar ate dia 20", "Vou atrasar - avisar depois"]
+    name: "ADR Contábil | Lembrete automático\nOlá, {nome}! Os honorários contábeis de {mes}/{ano} vencem no dia 20. Qual é a previsão de pagamento?\nPara falar com Adenilson, digite 0.",
+    values: ["Já paguei", "Vou pagar até o dia 20", "Preciso combinar outra data"]
   },
   dia20: {
-    name: "[ADR Contabil] {nome}, hoje vence o honorario contabil ({mes}/{ano}). Ja pagou?",
-    values: ["Sim, ja paguei hoje", "Vou pagar ate o final do dia", "Vou atrasar - te aviso quando pagar"]
+    name: "ADR Contábil | Lembrete automático\nOlá, {nome}! Hoje vencem os honorários contábeis de {mes}/{ano}. Qual é a previsão de pagamento?\nPara falar com Adenilson, digite 0.",
+    values: ["Já paguei", "Vou pagar até o fim do dia", "Preciso combinar outra data"]
   },
   dia5: {
-    name: "[ADR Contabil] {nome}, ja me enviou os documentos de {mesAnterior}/{anoMesAnt} da {empresa}?",
-    values: ["Sim, ja enviei", "Envio ate o final da semana", "Nao tive movimento no mes"]
+    name: "ADR Contábil | Lembrete automático\nOlá, {nome}! Você já enviou os documentos de {mesAnterior}/{anoMesAnt} para o fechamento contábil de {empresa}?\nPara falar com Adenilson, digite 0.",
+    values: ["Já enviei", "Vou enviar até o fim da semana", "Não houve movimento no mês"]
   },
   dia25: {
-    name: "[ADR Contabil] {nome}, me envie os documentos de {mes}/{ano} da {empresa} para fechar o mes:",
-    values: ["Ja enviei", "Envio ate dia 30", "Nao tive movimento neste mes"]
+    name: "ADR Contábil | Lembrete automático\nOlá, {nome}! Você já enviou os documentos de {mes}/{ano} para o fechamento contábil de {empresa}?\nPara falar com Adenilson, digite 0.",
+    values: ["Já enviei", "Vou enviar até o fim do mês", "Não houve movimento no mês"]
   }
 };
 
@@ -83,6 +83,7 @@ async function enviarEnqueteAutomatica(tipoTemplate, filtroPago) {
   var anoMesAnt = data.mes === 1 ? data.ano-1 : data.ano;
   var tmpl = TEMPLATES_ENQUETE[tipoTemplate];
   if (!tmpl) return;
+  const destinatarios=new Set();
   var enviados = 0, pulados = 0, falhas = 0;
 
   for (var i = 0; i < clientes.length; i++) {
@@ -91,24 +92,21 @@ async function enviarEnqueteAutomatica(tipoTemplate, filtroPago) {
     if (filtroPago === "docs_pendentes" && cli.docs_enviados_mes === true) { pulados++; continue; }
 
     var pergunta = tmpl.name
-      .replace(/\{nome\}/g, cli.nome || "")
-      .replace(/\{empresa\}/g, cli.empresa || "")
+      .replace("Olá, {nome}!",()=>cli.nome?.trim()?"Olá, "+cli.nome.trim()+"!":"Olá!")
+      .replace(/\{empresa\}/g, cli.empresa?.trim() || "sua empresa")
       .replace(/\{mes\}/g, String(data.mes).padStart(2,"0"))
       .replace(/\{ano\}/g, data.ano)
       .replace(/\{mesAnterior\}/g, String(mesAnt).padStart(2,"0"))
       .replace(/\{anoMesAnt\}/g, anoMesAnt);
     try {
       var jid = cli.numero + "@s.whatsapp.net";
-      // 1) Envia aviso de que a mensagem eh automatica ANTES da enquete
-      var avisoAuto = "\uD83E\uDD16 *Mensagem automatica do sistema ADR Contabil*\n\nOla " + (cli.nome || "") + "! Este eh um lembrete automatico.\n\nResponda clicando em uma das opcoes da enquete abaixo \u2B07\uFE0F\n\n_Nao precisa digitar nada - basta tocar na op\u00e7\u00e3o desejada._\n_Se precisar falar comigo, envie *0* que chamo o Adenilson._";
-      try {
-        await botSend(jid, { text: avisoAuto });
-        await new Promise(function(r){ setTimeout(r, 2000); });
-      } catch(eA) { console.log("[ENQUETE aviso] falha:", eA.message); }
-      // 2) Envia a enquete propriamente dita
-      var sent = await sock.sendMessage(jid, {
+      const unico=jid+"|"+pergunta.replace(/^.*?!\s*/s,"");
+      if(isIgnoredJid(jid)||destinatarios.has(unico)){pulados++;continue;}
+      destinatarios.add(unico);
+      var sent = await botSend(jid, {
         poll: { name: pergunta, values: tmpl.values, selectableCount: 1 }
       });
+      if(!sent?.key?.id){falhas++;continue;}
       if (sent && sent.key && sent.key.id) {
         var pollEncKey = null;
         try {
@@ -225,7 +223,7 @@ setInterval(function() {
   // Dia 15 - aviso previo
   if (d.dia === 15 && d.hora === 9 && !ultimoDisparoAgendado["dia15_" + chave]) {
     ultimoDisparoAgendado["dia15_" + chave] = true;
-    enviarEnqueteAutomatica("dia15", null);
+    enviarEnqueteAutomatica("dia15", "nao_pago");
   }
   // Dia 20 - dia do vencimento (so nao pagos) - ENQUETE
   if (d.dia === 20 && d.hora === 9 && !ultimoDisparoAgendado["dia20_" + chave]) {
@@ -709,6 +707,7 @@ function consultaInicial(c,s,fixo){
   return fixo("Qual dia e horário você prefere para a consulta empresarial? A disponibilidade ainda depende de confirmação.");
 }
 function triagem(id,texto,perfil,conhecido=false){
+  if(texto.trim()==="0")texto="6";
   const anterior=perfis.get(id);
   const s=removeAccents(texto.trim().toLowerCase());
   const ativo=anterior && Date.now()-anterior.ts<1800000;
@@ -1187,7 +1186,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v57-acompanhamento-cnpj";
+const BOT_REVISION = "v58-enquete-contabil";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1820,7 +1819,7 @@ async function startBot() {
         if(aviso && proprio && proprio!==from && !isAdmin)await botSend(proprio,{text:aviso});
         if(!privacidade(clean))continue;
       }
-      if (!privacidade(clean) && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
+      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.entrevista && !perfilAtivo?.balanco && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (isHumanTakeover(msg.key.remoteJid) && !privacidade(clean)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
@@ -1968,7 +1967,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
   }
 
       // Encerrar protocolo e pedir avaliação
-      if (clean === "encerrar" || clean === "finalizar" || clean === "0" || clean === "fechar") {
+      if (clean === "encerrar" || clean === "finalizar" || clean === "fechar") {
         var closed = closeProtocol(from);
         if (closed) {
           perfis.delete(from);
