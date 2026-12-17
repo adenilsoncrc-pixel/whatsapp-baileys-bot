@@ -1238,7 +1238,49 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v61-prestadores";
+const BOT_REVISION = "v62-informativo";
+let boletimEstado="aguardando";
+async function boletimDezembro(socket){
+  if(socket!==sock||!destinoProprio(socket.user)||connectionStatus!=="connected")return;
+  const hoje=dataAtualBR();
+  if(hoje.ano!==2026||hoje.mes!==12||hoje.dia!==17||hoje.hora<9||hoje.hora>=18){boletimEstado="fora-da-janela";return;}
+  const lista=carregarClientes().filter(c=>c.ativo===true&&Number(c.honorario_mensal)>0&&c.regime==="Simples Nacional");
+  const digest=criptoEntrevista.createHash("sha256").update(JSON.stringify(lista.map(x=>[x.nome,x.numero,x.regime,x.ativo,Number(x.honorario_mensal)>0]))).digest("hex");
+  if(digest!=="c685c664ac37c106c2547ab06c090a4ed3f6a44057d1231282b1191ae51c3c4f"||new Set(lista.map(c=>c.numero)).size!==3){boletimEstado="revisar-lista";return;}
+  const arquivo=path.join(AUTH_DIR,"informativo-20261217.json");
+  const resultado=[];
+  try{fs.writeFileSync(arquivo,"[]",{flag:"wx",mode:0o600});}
+  catch(e){
+    if(e.code!=="EEXIST")throw e;
+    const anterior=JSON.parse(fs.readFileSync(arquivo,"utf8"));
+    boletimEstado=anterior.length===3&&anterior.every(Boolean)?"concluido":"revisar";return;
+  }
+  boletimEstado="em-curso";
+  for(const cli of lista){
+    if(socket!==sock||connectionStatus!=="connected"||!destinoProprio(socket.user))break;
+    const jid=cli.numero+"@s.whatsapp.net";
+    const texto=`*ADR Contábil | Boletim de 17/12/2026*
+Olá, ${cli.nome}! Seguem três cuidados para o fechamento do ano e a transição tributária de 2027.
+
+*1. Simples Nacional: atenção ao domingo, 20/12.*
+Esse é o prazo para cancelar, se for o caso, o pedido de opção pelo Simples para 2027 ou a escolha de apurar IBS e CBS fora do DAS no primeiro semestre de 2027. São decisões separadas. O cancelamento é irreversível para o período. Quem deseja manter as opções já feitas não precisa agir quanto a esse prazo. Se quiser rever uma escolha, fale conosco hoje, antes de alterar qualquer opção.
+
+*2. Nota fiscal de serviços*
+Se a sua empresa é ME ou EPP do Simples e presta serviços sujeitos à NFS-e, confira se o sistema utiliza o Emissor Nacional, diretamente ou por integração. Se houver erro, anote a mensagem e a data e avise o escritório.
+
+*3. Fiscalização e fechamento*
+A Receita cruza as notas fiscais com as receitas declaradas no PGDAS-D. Confira vendas, cancelamentos e devoluções. Compare os recebimentos por Pix, cartões e bancos com os registros e separe transferências entre contas próprias. Avise-nos sobre diferenças ou notificações no DTE-SN. Não envie senhas ou códigos.
+
+*Referências:* Resoluções CGSN 191 e 194/2026, comunicados da Receita Federal e informações divulgadas pelo CFC e pelo CRCMG.
+
+Adenilson Ribeiro | Contador`;
+    const enviado=isIgnoredJid(jid)?null:await botSend(jid,{text:texto});
+    resultado.push(Boolean(enviado?.key?.id));
+    fs.writeFileSync(arquivo,JSON.stringify(resultado),{mode:0o600});
+    if(resultado.length<lista.length)await new Promise(r=>setTimeout(r,25000));
+  }
+  boletimEstado=resultado.length===3&&resultado.every(Boolean)?"concluido":"revisar";
+}
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1733,6 +1775,7 @@ async function startBot() {
       connectionStatus = "connected";
       reconnectAttempts = 0;
       connectionOpenedAt = new Date().toISOString();
+      setTimeout(()=>boletimDezembro(thisSocket).catch(()=>{boletimEstado="revisar";}),12000);
       latestQR = null;
       console.log("Bot conectado!");
       setTimeout(function() { recoverOwnAndAdminKeys(thisSocket); }, 3000);
@@ -2194,6 +2237,7 @@ http.createServer(async function(req, res) {
     var connectedDigits = sock && sock.user && sock.user.id ? sock.user.id.split("@")[0].split(":")[0] : "";
     return res.end(JSON.stringify({
       status: connectionStatus, ai: GROQ_API_KEY ? "active" : "disabled",
+      informativo:boletimEstado,
       protocolos_total: stats.total, protocolos_hoje: stats.today,
       revision: BOT_REVISION, uptime_seconds: Math.floor(process.uptime()), last_disconnect_code: lastDisconnectCode, last_disconnect_at: lastDisconnectAt, reconnect_attempts: reconnectAttempts,
       connected_at: connectionOpenedAt, last_message_event_at: lastMessageEventAt,
