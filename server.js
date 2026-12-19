@@ -1238,7 +1238,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v63-boletim-finalizado";
+const BOT_REVISION = "v64-cortesia";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1447,6 +1447,28 @@ function confirmacaoSemPergunta(texto,mensagem,perfil){
   return /^(?:combinado|fechado|tudo combinado|de acordo)\b/.test(s);
 }
 
+// Depois de uma confirmação, apenas cortesias ficam em silêncio. Não é pausa geral.
+const cortesiasRecentes=new Map();
+setInterval(()=>{
+  for(const [id,ate] of cortesiasRecentes)if(ate<=Date.now())cortesiasRecentes.delete(id);
+},60000).unref();
+function encerraComCortesia(key,texto,mensagem,perfil){
+  if(!texto.trim())return false;
+  const ids=[key.remoteJid,key.remoteJidAlt].filter(Boolean).map(marcaPausa);
+  const agora=Date.now();
+  const s=removeAccents(texto.toLowerCase()).replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]/gu," ").replace(/[.,!;:\s]+/g," ").trim();
+  const cumprimento=/^(?:(?:bom dia|boa tarde|boa noite|ola|oi|tudo bem|tudo certo|muito obrigad[oa]|obrigad[oa]|agradeco|valeu|para voce tambem|pra voce tambem|igualmente|um abraco|abraco|ate mais|bom fim de semana|bom final de semana|bom sabado|bom domingo|bom trabalho|fique com deus|adenilson|doutor|dr)(?: |$))+$/;
+  const combinado=s.match(/^(combinado|tudo combinado|fechado|de acordo|ok|perfeito|entendido|certo|ta bom|beleza|confirmado) (.+)$/);
+  if(confirmacaoSemPergunta(texto,mensagem,perfil) ||
+    (combinado && cumprimento.test(combinado[2]) && confirmacaoSemPergunta(combinado[1],mensagem,perfil))){
+    for(const id of ids)cortesiasRecentes.set(id,agora+900000);
+    return true;
+  }
+  if(ids.some(id=>cortesiasRecentes.get(id)>agora) &&
+     (!s || cumprimento.test(s.replace(/\?+$/,"").trim())))return true;
+  for(const id of ids)cortesiasRecentes.delete(id);
+  return false;
+}
 // ========== REMOVER ACENTOS (para comparação de palavras-chave) ==========
 function removeAccents(str) {
   return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -1939,7 +1961,7 @@ async function startBot() {
         if(!privacidade(clean))continue;
       }
       if (isHumanTakeover(from,msg.key.remoteJidAlt) && !privacidade(clean)) continue;
-      if(confirmacaoSemPergunta(text,msg.message,perfilAtivo))continue;
+      if(encerraComCortesia(msg.key,text,msg.message,perfilAtivo))continue;
       if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){

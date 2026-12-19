@@ -65,3 +65,27 @@ agora+=4*3600000;
 assert.ok(!c.isHumanTakeover(jid));
 assert.ok(!c.isHumanTakeover(alt));
 console.log("Prestador: intervalo de 2h05, reinício, continuação, horário e expiração aprovados.");
+const chave={remoteJid:jid,remoteJidAlt:alt};
+const ignora=(s,key=chave,perfil)=>c.encerraComCortesia(key,s,{},perfil);
+agora=Date.parse("2026-12-18T21:51:00-03:00");
+c.pausarAtendimento(chave,true);
+agora=Date.parse("2026-12-19T07:38:00-03:00");
+c=iniciar();
+assert.equal(c.isHumanTakeover(jid),false);
+assert.ok(ignora("Combinado"));
+assert.ok(ignora("Bom dia",{remoteJid:alt}));
+assert.ok(ignora("Obrigada, Adenilson!"));
+assert.ok(!ignora("Bom dia",{remoteJid:"outro@lid"}));
+assert.ok(!ignora("Bom dia, quando sai meu CNPJ?"));
+assert.ok(!ignora("Bom dia"));
+assert.ok(ignora("Combinado. Bom dia!"));
+assert.ok(!ignora("Quero falar com Adenilson"));
+for(const texto of ["0","6","privacidade","Como faço a assinatura digital?","Combinado, pode agendar?","Bom dia, preciso da guia"]){
+  assert.ok(ignora("Combinado"));
+  assert.ok(!ignora(texto),texto);
+}
+assert.ok(!ignora("Sim",chave,{ts:agora,agenda:true}));
+assert.ok(ignora("Combinado"));
+agora+=900000;
+assert.ok(!ignora("Boa tarde"));
+console.log("Cortesia após confirmação, troca de identificador, isolamento, expiração e nova solicitação aprovados.");
