@@ -747,6 +747,51 @@ function acompanharBaixa(c,s,voc,fixo){
   }
   return {...fixo("Vou deixar a dúvida para Adenilson conferir no histórico do atendimento. Não precisa enviar documentos agora. "+prazoPessoal,true),baixa:true};
 }
+function contextoLocal(id,texto,perfil,registro){
+  let c=perfis.get(id);
+  if(c && Date.now()-c.ts>=1800000){
+    perfis.delete(id);conversationHistory.delete(id);c=null;
+  }
+  let s=removeAccents(texto.trim().toLowerCase());
+  const protegido=privacidade(s)||["pessoal","clinico"].includes(ramoHonorarios(s))||
+    /suicid|matar|machucar|risco de vida|nao quero viver|ansiedade|depressao|panico|sofrimento|psicolog|falar com|atendente|humano|atendimento pessoal|nao quero|nao insista|nao me contate|\bpare\b/.test(s);
+  const troca=/^(?:outro assunto|nova demanda|mudar de assunto|quero mudar de assunto|agora e outro assunto)\b[\s:,.!-]*/.exec(s);
+  if(troca && !protegido){
+    texto=texto.trim().slice(troca[0].length).trim();
+    s=removeAccents(texto.toLowerCase());
+    const novo={nome:c?.nome||nomeSeguro(perfil,true),turno:c?1:0,ts:Date.now(),conhecido:registro.conhecido};
+    if(c?.ia===false)novo.ia=false;
+    conversationHistory.delete(id);perfis.set(id,novo);c=novo;
+    if(!texto)return {res:"Vamos tratar do novo assunto. O que você precisa resolver?",pausa:false};
+  }
+  if(!protegido && /^(?:alguma novidade|tem novidade|como ficou|como esta o andamento|tem retorno|pode continuar|vamos continuar|podemos continuar|vamos retomar|continuar|onde paramos)[.!? ]*$/.test(s)){
+    if(c)c.ts=Date.now();
+    const pergunta=c?.guiaMensal?"De qual mês e ano é a guia?":c?.acompanhaCnpj?"Sobre o CNPJ, qual foi a última etapa que você acompanhou?":
+      c?.agenda?"Qual dia e horário você prefere? A reserva depende de confirmação.":
+      c?.cadastro?"Deseja continuar o cadastro opcional ou deixá-lo para depois?":
+      c?.balanco?.atual&&!c.balanco.fim?c.balanco.perguntas?.[c.balanco.atual]:
+      c?.decisao?"Você quer solicitar uma proposta, esclarecer uma dúvida ou encerrar?":
+      c?.balanco?.fim||c?.entrevista?.confirmar?"Você confirma o último resumo ou quer corrigir algum ponto?":
+      c?.entrevista?.pergunta||c?.ultimaPergunta;
+    return {res:pergunta?"Para continuar: "+pergunta:"Qual assunto você quer retomar? Basta indicar o tema, sem enviar documentos.",pausa:false};
+  }
+  if(registro.vinculo==="mensal" && !protegido && !c?.cadastro && !c?.balanco && !c?.consulta && !c?.agenda && !c?.posBaixa && !c?.acompanhaCnpj && !c?.decisao && !c?.entrevista){
+    const guia=/^(?:oi[,! ]+|ola[,! ]+|bom dia[,! ]+|por favor[,! ]+)*(?:segunda via (?:do |da )?(?:das|guia)|(?:preciso|quero|mande|envie|cade) (?:de |da |a |do |o )?(?:minha |meu )?(?:guia|das(?=$|[.!?,]| (?:de |do mes|por favor|\d)))|(?:guia|das) (?:ja )?(?:saiu|venceu|esta pront[ao]))\b/.test(s);
+    const competencia=/\b(?:0?[1-9]|1[0-2])\/20\d{2}\b|\b(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)(?: de)? 20\d{2}\b/.exec(s);
+    if(guia || c?.guiaMensal && (competencia || /^(nao sei|nao lembro|pular)[!. ]*$/.test(s))){
+      if(!c){c={turno:1,conhecido:true,nome:nomeSeguro(perfil,true)};perfis.set(id,c);}
+      c.ts=Date.now();
+      if(!competencia && guia){
+        c.guiaMensal=true;
+        return {res:"Para conferir a guia certa, a qual mês e ano ela se refere?",pausa:false};
+      }
+      c.competenciaGuia=competencia?.[0]||"a confirmar";
+      return {res:"A guia precisa ser conferida antes do envio. Não envie senhas ou códigos. "+prazoPessoal,pausa:true,motivo:"guia"};
+    }
+    if(c)delete c.guiaMensal;
+  }
+  return triagem(id,texto,perfil,registro.conhecido);
+}
 function triagem(id,texto,perfil,conhecido=false){
   if(texto.trim()==="0")texto="6";
   const anterior=perfis.get(id);
@@ -841,11 +886,13 @@ function resumoInterno(c,protocolo,motivo,agora=new Date()){
   const rotulos={assunto:"Pedido",tipo:"Perfil",entidade:"Entidade",periodo:"Período",destino:"Finalidade",exigencias:"Exigências",registros:"Escrituração",base:"Situação",regime:"Regime",produto:"Entrega",volume:"Volume",equipe:"Folha",estrutura:"Estrutura",cidade:"Município",modalidade:"Modalidade",faltantes:"Itens faltantes",prazo:"Prazo solicitado"};
   const acao={privacidade:"Verificar identidade e avaliar o pedido de privacidade.",prioridade:"Revisar imediatamente a conversa original.",reservado:"Ler a conversa original e responder em caráter reservado.",agenda:"Verificar disponibilidade e confirmar ou sugerir outro horário.",proposta:"Conferir escopo, disponibilidade e honorários antes de enviar proposta.",pessoal:"Ler a conversa e responder pessoalmente."};
   acao.andamento="Conferir o andamento do CNPJ e as pendências antes de informar uma previsão.";
+  acao.guia="Validar o solicitante, a empresa e a guia antes de qualquer envio.";
   acao.baixa="Conferir o histórico e a autorização do solicitante antes de responder sobre a baixa.";
   const linhas=["*Atendimento pessoal | "+seguro(protocolo)+"*",agora.toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})+" (Brasília)","Decisão: "+(acao[motivo]||acao.pessoal)];
   if(motivo==="andamento")return linhas.concat("Etapa declarada: "+(c?.etapaCnpj||"não informada")+". Sem verificação no órgão.","Retorno solicitado: "+(c?.retorno||"a informar")+".").join("\n");
   if(!["prioridade","privacidade"].includes(motivo))linhas.push("Retorno solicitado: "+(c?.retorno||"a informar")+". Sem horário confirmado.");
   if(reservado)return linhas.concat("Conteúdo preservado. Localize a conversa pelo protocolo.").join("\n");
+  if(motivo==="guia")return linhas.concat("Competência declarada: "+c.competenciaGuia+". Nenhuma guia emitida ou enviada pelo assistente.").join("\n");
   if(motivo==="baixa"){
     const b=c.posBaixa;
     return linhas.concat("Contato: "+(seguro(c.nome)||"não identificado"),"Encerramento relatado, não verificado. Ano: "+(b.ano||"a confirmar"),"Dúvida: "+b.tema,...(b.tema==="cobrança"?["Origem: "+(b.origem||"a confirmar"),"Período cobrado: "+(b.periodo||"a confirmar")]:[])).join("\n");
@@ -1238,7 +1285,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v64-cortesia";
+const BOT_REVISION = "v65-contexto-local";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1252,9 +1299,10 @@ try {
 function identificarAtendimento(key){
   const ids=[key.remoteJid,key.remoteJidAlt].filter(Boolean).map(x=>x.replace(/:\d+(?=@)/,""));
   const marcas=ids.map(x=>criptoEntrevista.createHmac("sha256",indice.sal).update(x).digest("hex"));
-  const conhecido=marcas.some(x=>indice.feitas[x]===true)||ids.some(x=>ADMIN_JIDS.has(x))||
-    carregarClientes().some(cli=>ids.includes(String(cli.numero).replace(/\D/g,"")+"@s.whatsapp.net"));
-  return {conhecido,marcas};
+  const cliente=carregarClientes().find(cli=>ids.includes(String(cli.numero).replace(/\D/g,"")+"@s.whatsapp.net"));
+  const conhecido=!!cliente||marcas.some(x=>indice.feitas[x]===true)||ids.some(x=>ADMIN_JIDS.has(x));
+  const vinculo=cliente?.ativo===true && Number(cliente.honorario_mensal)>0?"mensal":cliente?"cadastrado":conhecido?"retorno":"desconhecido";
+  return {conhecido,marcas,vinculo};
 }
 function concluirEntrevista(marcas){
   if(marcas.every(x=>indice.feitas[x]))return;
@@ -1962,7 +2010,7 @@ async function startBot() {
       }
       if (isHumanTakeover(from,msg.key.remoteJidAlt) && !privacidade(clean)) continue;
       if(encerraComCortesia(msg.key,text,msg.message,perfilAtivo))continue;
-      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
+      if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.guiaMensal && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
           await botSend(from,{text:"Olá! Sou o assistente virtual de Adenilson Ribeiro. Pode me dizer por escrito o assunto do contato, sem enviar dados pessoais? Se preferir falar diretamente com Adenilson, digite 6."});
@@ -2135,7 +2183,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
       }
 
       const registro=identificarAtendimento(msg.key);
-      const rota = triagem(from,text,msg.pushName,registro.conhecido);
+      const rota = contextoLocal(from,text,msg.pushName,registro);
       if(rota.concluida || (perfis.get(from)?.balanco?.fim && perfis.get(from)?.cadastro))concluirEntrevista(registro.marcas);
       let saida = rota.res;
       if (!saida && GROQ_API_KEY && rota.ctx.ia===undefined) {
