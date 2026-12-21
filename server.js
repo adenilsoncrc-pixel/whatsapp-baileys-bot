@@ -747,6 +747,16 @@ function acompanharBaixa(c,s,voc,fixo){
   }
   return {...fixo("Vou deixar a dúvida para Adenilson conferir no histórico do atendimento. Não precisa enviar documentos agora. "+prazoPessoal,true),baixa:true};
 }
+function combinacaoFinanceira(texto){
+  const s=removeAccents(texto.toLowerCase()).replace(/\s+/g," ");
+  if(privacidade(s)||/\b(?:orcamento|honorarios?|consulta|quanto (?:custa|cobra|fica)|preco|advogado|urgente|processo|judicial|intimacao|prazo|humano|atendente|falar com|risco|suicid\w*|me matar|me machucar|nao quero viver)\b/.test(s))return false;
+  const parcela=/\bparcelas?\b/.test(s);
+  const assinatura=/\b(?:assinar|assinatura)\b/.test(s);
+  const cheque=/\bcheques?\b/.test(s);
+  const data=/\b(?:\d{1,2}\/\d{1,2}|segunda|terca|quarta|quinta|sexta|hoje|amanha|dia \d{1,2})\b/.test(s);
+  return (assinatura && (cheque||parcela) && data) ||
+    (parcela && data && /\b(?:programar|programe|programa|agendar|vencem|vence|vencimento|depositar|pagar|pague)\b/.test(s));
+}
 function contextoLocal(id,texto,perfil,registro){
   let c=perfis.get(id);
   if(c && Date.now()-c.ts>=1800000){
@@ -1285,7 +1295,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v65-contexto-local";
+const BOT_REVISION = "v66-assinatura-parcelas";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -2009,6 +2019,10 @@ async function startBot() {
         if(!privacidade(clean))continue;
       }
       if (isHumanTakeover(from,msg.key.remoteJidAlt) && !privacidade(clean)) continue;
+      if(!isAdmin && text && combinacaoFinanceira(text)){
+        pausarAtendimento(msg.key,true);
+        continue;
+      }
       if(encerraComCortesia(msg.key,text,msg.message,perfilAtivo))continue;
       if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.guiaMensal && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (!text) {

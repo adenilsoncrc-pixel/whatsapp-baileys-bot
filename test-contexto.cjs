@@ -4,6 +4,12 @@ const ctx=vm.createContext({GROQ_API_KEY:"",setInterval:()=>({unref(){}})});
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const p=vm.runInContext("perfis",ctx),h=vm.runInContext("conversationHistory",ctx);
+for(const s of ["Agendar para próxima segunda para assinar, pegar os cheques amanhã e programar o valor de duas parcelas para 10/02/2027","Programar o valor das parcelas para dia 15","As parcelas vencem amanhã"]){
+  assert.equal(ctx.combinacaoFinanceira(s),true);
+}
+for(const s of ["Quanto custa a consulta? Posso pagar em parcelas amanhã?", "Orçamento para assinar amanhã e pagar em parcelas", "Qual o valor do serviço?", "Preciso falar com Adenilson para assinar os cheques amanhã","Prazo judicial para pagar as parcelas amanhã"]){
+  assert.equal(ctx.combinacaoFinanceira(s),false);
+}
 const t=(id,msg,vinculo="mensal")=>ctx.contextoLocal(id,msg,"",{vinculo,conhecido:true});
 assert.match(t("a","Preciso do DAS").res,/mês e ano/);
 assert.match(t("b","Alguma novidade?").res,/Qual assunto/);
