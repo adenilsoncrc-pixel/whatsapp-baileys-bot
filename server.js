@@ -1295,7 +1295,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v66-assinatura-parcelas";
+const BOT_REVISION = "v67-guia-atendimento";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1542,6 +1542,14 @@ setInterval(()=>{
   const agora=Date.now();
   for(const [jid,e] of ultimosEnvios)if(agora-e.ts>=janelaRepeticao)ultimosEnvios.delete(jid);
 },90000).unref();
+function responderComGuia(to, content) {
+  const texto = content.text;
+  if (typeof texto === "string" && texto.trim() &&
+      !/(?:^|[^\w.@-])(?:www\.)?adenilsonribeiro\.top\b/iu.test(texto)) {
+    content = {...content, text: texto.trimEnd() + "\n\nGuia de atendimento: https://adenilsonribeiro.top/"};
+  }
+  return botSend(to, content);
+}
 async function botSend(to, content, manual=false) {
   let reserva,contato;
   try {
@@ -2027,7 +2035,7 @@ async function startBot() {
       if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.guiaMensal && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
-          await botSend(from,{text:"Olá! Sou o assistente virtual de Adenilson Ribeiro. Pode me dizer por escrito o assunto do contato, sem enviar dados pessoais? Se preferir falar diretamente com Adenilson, digite 6."});
+          await responderComGuia(from,{text:"Olá! Sou o assistente virtual de Adenilson Ribeiro. Pode me dizer por escrito o assunto do contato, sem enviar dados pessoais? Se preferir falar diretamente com Adenilson, digite 6."});
           lastResponse.delete(from);
         }
         continue;
@@ -2058,7 +2066,7 @@ async function startBot() {
 Muito obrigado pela sua avaliação! Sua opinião é fundamental para melhorarmos nosso atendimento.
 
 Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         } else {
           response = `Por favor, digite uma nota de *1* a *5* para avaliar o atendimento:
@@ -2068,7 +2076,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
 3️⃣ Regular
 4️⃣ Bom
 5️⃣ Excelente`;
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
         }
@@ -2082,21 +2090,21 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
           var num = clean.replace("!ignorar ", "").replace(/[^0-9]/g, "");
           if (num) { IGNORED_CONTACTS.add(num + "@s.whatsapp.net"); response = `✅ Número ${num} adicionado à lista de ignorados. O bot não responderá mais a esse contato.`; }
           else { response = "Use: !ignorar 5531999999999"; }
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
         if (clean.startsWith("!desigmorar ") || clean.startsWith("!designorar ")) {
           var num2 = clean.replace(/^!(desigmorar|designorar) /, "").replace(/[^0-9]/g, "");
           IGNORED_CONTACTS.delete(num2 + "@s.whatsapp.net");
           response = `✅ Número ${num2} removido da lista. O bot voltará a responder.`;
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
         if (clean === "!ignorados") {
           var lista = Array.from(IGNORED_CONTACTS).map(function(c) { return c.replace("@s.whatsapp.net", ""); });
           var NL = String.fromCharCode(10);
           response = "Contatos ignorados (" + lista.length + "):" + NL + NL + (lista.length > 0 ? lista.join(NL) : "Nenhum contato na lista.");
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
         // Comando admin: retomar bot para contato (cancelar pausa humana)
@@ -2106,7 +2114,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
             retomarAtendimento(numR + "@s.whatsapp.net");
             response = "\u2705 Bot reativado para " + numR + ". O bot voltar\u00e1 a responder.";
           } else { response = "Use: !retomar 5531999999999"; }
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
         // Comando admin: listar contatos com pausa humana ativa
@@ -2121,7 +2129,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
           });
           var NL2 = String.fromCharCode(10);
           response = "Contatos em pausa humana (" + pausados.length + "):" + NL2 + NL2 + (pausados.length > 0 ? pausados.join(NL2) : "Nenhum contato pausado.");
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
       }
@@ -2137,7 +2145,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
 • Protocolos abertos: ${stats.abertos}
 • Protocolos encerrados: ${stats.encerrados}
 • Nota média de satisfação: ${stats.avgRating} (${stats.ratingCount} avaliações)`;
-        await botSend(from, { text: response });
+        await responderComGuia(from, { text: response });
         continue;
       }
 
@@ -2166,7 +2174,7 @@ Se precisar de algo mais, é só enviar uma nova mensagem.` + FOOTER;
 `;
           txt += `1️⃣ Péssimo: ${dist[0]} (${(dist[0]/rated.length*100).toFixed(0)}%)`;
         }
-        await botSend(from, { text: txt });
+        await responderComGuia(from, { text: txt });
         continue;
   }
 
@@ -2191,7 +2199,7 @@ Para encerrar o atendimento, por favor avalie nosso serviço de *1* a *5*:
 5️⃣ Excelente
 
 Sua avaliação é muito importante para a melhoria contínua dos nossos serviços.`;
-          await botSend(from, { text: response });
+          await responderComGuia(from, { text: response });
           continue;
         }
       }
@@ -2237,7 +2245,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
         perfis.delete(from);
       }
       if (!isHumanTakeover(from,msg.key.remoteJidAlt) || rota.pausa || privacidade(clean)) {
-        const enviada=await botSend(from,{text:saida});
+        const enviada=await responderComGuia(from,{text:saida});
         if(enviada && rota.encerrado)encerrarSemRepasse(from);
         if(notaPessoal && destinoProprio(sock?.user)===notaPessoal.destino){
           const nota=await botSend(notaPessoal.destino,{text:notaPessoal.texto});
