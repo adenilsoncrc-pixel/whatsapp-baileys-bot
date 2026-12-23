@@ -10,6 +10,18 @@ for(const s of ["Agendar para próxima segunda para assinar, pegar os cheques am
 for(const s of ["Quanto custa a consulta? Posso pagar em parcelas amanhã?", "Orçamento para assinar amanhã e pagar em parcelas", "Qual o valor do serviço?", "Preciso falar com Adenilson para assinar os cheques amanhã","Prazo judicial para pagar as parcelas amanhã"]){
   assert.equal(ctx.combinacaoFinanceira(s),false);
 }
+for(const [msg,setor] of [["Sou cliente da advocacia","advocacia"],["Já sou cliente de contabilidade","contabilidade"],["Minha sessão de psicanálise","psicanalise"],["Meu laudo de perícia judicial","pericias"],["Sou cliente de advocacia e contabilidade","indefinido"]]){
+  const rota=ctx.entradaReservada(msg,msg,{conhecido:true});
+  assert.equal(rota.setor,setor);
+  assert.equal(rota.motivo,"reservado");
+  assert.doesNotMatch(rota.res,/advocacia|perícia|psicanálise|contabilidade|contratar|pix|honorários/i);
+}
+for(const msg of ["privacidade","risco de vida","Não quero atendimento"])assert.equal(ctx.entradaReservada("seg",msg,{conhecido:true,setor:"advocacia"}),null);
+assert.equal(ctx.setorInicial("Bom dia",{vinculo:"mensal"}),"indefinido");
+assert.equal(ctx.setorInicial("Meu processo",{setor:"contabilidade"}),"advocacia");
+assert.match(ctx.entradaReservada("saud","Olá",{}).res,/em andamento/);
+assert.equal(ctx.entradaReservada("saud","Minha audiência amanhã",{}).prazoTratado,true);
+assert.equal(ctx.entradaReservada("guia","Preciso do DAS",{conhecido:true,vinculo:"mensal"}),null);
 const t=(id,msg,vinculo="mensal")=>ctx.contextoLocal(id,msg,"",{vinculo,conhecido:true});
 assert.match(t("a","Preciso do DAS").res,/mês e ano/);
 assert.match(t("b","Alguma novidade?").res,/Qual assunto/);

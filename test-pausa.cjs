@@ -84,8 +84,25 @@ for(const texto of ["0","6","privacidade","Como faço a assinatura digital?","Co
   assert.ok(ignora("Combinado"));
   assert.ok(!ignora(texto),texto);
 }
+for(const msg of ["Obg","Obgd!","Obrigada","Ok, muito obrigado!"])assert.ok(ignora(msg,chave,{ts:agora}));
+for(const msg of ["Obg, preciso de ajuda","Obrigada, qual o prazo?"])assert.ok(!ignora(msg));
 assert.ok(!ignora("Sim",chave,{ts:agora,agenda:true}));
 assert.ok(ignora("Combinado"));
 agora+=900000;
 assert.ok(!ignora("Boa tarde"));
+vm.runInContext(src.match(/function avisoDocumental[\s\S]*?\n}/)[0]+src.match(/function privacidade[\s\S]*?\n}/)[0],c);
+const fluxo=msg=>c.continuidadeDocumental(chave,msg);
+assert.ok(fluxo("Mais tarde vou escanear os relatórios"));
+assert.ok(ignora("Obg"));
+assert.ok(fluxo("Sou Maria da Silva"));
+assert.ok(fluxo("Nome propio"));
+assert.ok(fluxo(""));
+assert.ok(!c.continuidadeDocumental({remoteJid:"outro@lid"},"Sou Maria da Silva"));
+assert.ok(!fluxo("Tenho uma audiência urgente"));
+assert.ok(!fluxo("Nome próprio"));
+assert.ok(fluxo("Segue o documento"));
+assert.ok(!fluxo("Privacidade"));
+assert.ok(fluxo("Vou enviar os comprovantes"));
+agora+=900001;
+assert.ok(!fluxo("Nome próprio"));
 console.log("Cortesia após confirmação, troca de identificador, isolamento, expiração e nova solicitação aprovados.");

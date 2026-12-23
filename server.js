@@ -479,6 +479,7 @@ function orientacaoLocal(c,s) {
   return "";
 }
 function ramoHonorarios(s){
+  if(/\b(?:sou (?:sua? |seu )?assistid[oa]|assistencia judiciaria|minha audiencia|meu recurso judicial|defensor nomeado|advocacia dativa)\b/.test(s))return "pessoal";
   if(/\b(dativo\w*|dativa\w*|sucumb\w*|advocat\w*|defensoria|ajuizar|vara civel|guarda de filhos|alimentos provisionais|tribunais|mandato judicial|nomea\w*|arbitramento|juizo|massa falida|recuperacao judicial|judiciais)\b/.test(s)||isLegalTopic(s))return "pessoal";
   if(/\b(psicanal\w*|sessao|sessoes|terapia|atendimento clinico)\b/.test(s))return "clinico";
   if(/\b(pericia\w*|perit[oa]s?|laudo\w*|quesitos|parecer tecnico|calculos?|assistencia tecnica|assistente tecnic[oa])\b/.test(s))return "perícia contábil";
@@ -540,7 +541,11 @@ function entrevistaInicial(c,s,texto,nome,intro) {
   if(/@|https?:|\d{6,}|(?:\d[. -]?){9}|\b(cpf|senha|rg|dados bancarios)\b/.test(s))return dizer("Nesta etapa, basta descrever a necessidade, sem identificadores nem documentos. "+(e.pergunta||"Em que posso ajudar?"));
   const cumprimenta=/^(?:(?:oi+|ola|bom dia|boa tarde|boa noite|menu|inicio|hello|hi)[!,.? ]*)+(?:tudo bem[!,.? ]*)?$/.test(s);
   const tipo=/\b(pessoa juridica|empresa|pj|associacao|condominio|cooperativa|igreja|ong|instituto|mei|cnpj)\b/.exec(s);
-  const pf=/\b(pessoa fisica|pf|para mim|pra mim|particular|irpf|em nome proprio|por conta propria)\b/.test(s);
+  const pf=/\b(pessoa fisica|pf|para mim|pra mim|particular|irpf|em nome proprio|por conta propria)\b/.test(s) ||
+    /^(?:em )?(?:meu )?nome propr?io[.! ]*$/.test(s);
+  if(e.atual==="tipo" && nome && !pf && !tipo){
+    d.tipo="a confirmar";
+  }
   if((tipo || pf) && (!d.tipo||e.atual==="tipo"))d.tipo=tipo?({pj:"pessoa jurídica",associacao:"associação",condominio:"condomínio",mei:"MEI",cnpj:"empresa","pessoa juridica":"pessoa jurídica"}[tipo[0]]||tipo[0]):"pessoa física";
   const area=ramoHonorarios(s);
   const opcao=/^[12347]$/.test(s)&&!e.atual?["","contabilidade","perícia contábil","imposto de renda","certidões","","","diligências"][s]:"";
@@ -747,6 +752,11 @@ function acompanharBaixa(c,s,voc,fixo){
   }
   return {...fixo("Vou deixar a dúvida para Adenilson conferir no histórico do atendimento. Não precisa enviar documentos agora. "+prazoPessoal,true),baixa:true};
 }
+function avisoDocumental(texto){
+  const s=removeAccents(texto.toLowerCase()).replace(/[,!.\s]+/g," ").trim();
+  if(s.length>200 || privacidade(s))return false;
+  return /^(?:(?:ola|oi|bom dia|boa tarde|boa noite) )?(?:(?:mais tarde|depois|hoje|amanha) )?(?:vou (?:te )?(?:escanear|digitalizar|enviar|mandar|encaminhar|fotografar)|(?:te )?(?:envio|mando|encaminho)|segue[m]?|estou (?:te )?(?:enviando|mandando|encaminhando)) (?:em anexo )?(?:(?:os?|as?|meus?|minhas?) )?(?:fotos? d[oa]s? )?(?:relatorios?|documentos?|arquivos?|receitas?|encaminhamentos?|comprovantes?|laudos?)(?: (?:del[ea]s?|solicitad[oa]s?|pendentes?|conforme combinado))?(?: e (?:te )?(?:mandov?|envio|encaminho))?(?: (?:mais tarde|depois|hoje|amanha))?(?: (?:obg|obrigad[oa]))?$/.test(s);
+}
 function combinacaoFinanceira(texto){
   const s=removeAccents(texto.toLowerCase()).replace(/\s+/g," ");
   if(privacidade(s)||/\b(?:orcamento|honorarios?|consulta|quanto (?:custa|cobra|fica)|preco|advogado|urgente|processo|judicial|intimacao|prazo|humano|atendente|falar com|risco|suicid\w*|me matar|me machucar|nao quero viver)\b/.test(s))return false;
@@ -756,6 +766,37 @@ function combinacaoFinanceira(texto){
   const data=/\b(?:\d{1,2}\/\d{1,2}|segunda|terca|quarta|quinta|sexta|hoje|amanha|dia \d{1,2})\b/.test(s);
   return (assinatura && (cheque||parcela) && data) ||
     (parcela && data && /\b(?:programar|programe|programa|agendar|vencem|vence|vencimento|depositar|pagar|pague)\b/.test(s));
+}
+function setorInicial(texto,registro){
+  const s=removeAccents(texto.toLowerCase()).replace(/\s+/g," ").trim();
+  const areas=new Set();
+  if(/\b(pericias?|pericial|periciais|perito|quesitos|assistencia tecnica judicial)\b/.test(s))areas.add("pericias");
+  if(/\b(psicanalise|psicanalista|terapia|minha sessao|minhas sessoes)\b/.test(s))areas.add("psicanalise");
+  if(/\b(contador[a]?|contabilidade|crc[ /-]*mg|fiscal|imposto de renda|irpf|mei|folha de pagamento|escrituracao|guia do das)\b/.test(s))areas.add("contabilidade");
+  if(/\b(advogad[oa]|advocacia|oab[ /-]*mg|juridic[oa]|dativ[oa]|defensoria|intimacao|audiencia|minha acao|meu processo)\b/.test(s) ||
+     (!areas.size && ramoHonorarios(s)==="pessoal"))areas.add("advocacia");
+  if(areas.size>1)return "indefinido";
+  return [...areas][0]||registro.setor||"indefinido";
+}
+function entradaReservada(id,texto,registro){
+  const s=removeAccents(texto.toLowerCase()).trim();
+  if(privacidade(s)||/suicid|me matar|me machucar|risco de vida|nao quero viver|tirar minha vida|^pare\b|^sair\b|^encerrar\b|^nao quero|^nao me contate/.test(s))return null;
+  const anterior=perfis.get(id);
+  const ativo=anterior && Date.now()-anterior.ts<1800000;
+  const setor=setorInicial(texto,registro);
+  const retorno=!!(ativo && anterior.triagemInicial && anterior.continuidade) || /\b(?:sou (?:seu |sua )?(?:cliente|assistid[oa])|ja sou atendid[oa]|em andamento|dar continuidade|meu processo|minha audiencia|minha sessao|meu laudo)\b/.test(s);
+  const saudacao=/^(?:oi+|ola|bom dia|boa tarde|boa noite)[!. ,]*(?:tudo bem[?!. ]*)?$/.test(s);
+  const intro="Olá! Sou o assistente virtual de Adenilson Ribeiro. ";
+  if(ativo && !anterior.triagemInicial && !retorno)return null;
+  if(!ativo && (saudacao || (retorno && setor==="indefinido" && !isLegalTopic(s)))){
+    perfis.set(id,{turno:1,ts:Date.now(),triagemInicial:true,continuidade:retorno,conhecido:registro.conhecido});
+    const questao=retorno||registro.conhecido?"Qual assunto deseja tratar?":"É um assunto novo ou um atendimento em andamento? Informe apenas o tema.";
+    return {res:intro+questao+" Até quando precisa de uma resposta? Não envie dados sensíveis.",pausa:false};
+  }
+  if(ativo && anterior.triagemInicial)perfis.delete(id);
+  if(saudacao || (!retorno && (!registro.conhecido || setor==="indefinido" || setor==="contabilidade")))return null;
+  const prazo=/\b(hoje|amanha|urgente|sem prazo|segunda|terca|quarta|quinta|sexta|\d{1,2}\/\d{1,2})\b/.test(s);
+  return {res:(ativo?"":intro)+"Adenilson dará continuidade pessoalmente. Não envie dados sensíveis por aqui.",pausa:true,motivo:"reservado",setor,prazoTratado:!!ativo||prazo};
 }
 function contextoLocal(id,texto,perfil,registro){
   let c=perfis.get(id);
@@ -965,7 +1006,8 @@ function processarTriagem(id, texto, perfil, conhecido=false) {
     c.ia=false;delete c.pedirIA;conversationHistory.delete(id);
     return {res:"Vamos seguir apenas com os roteiros locais, sem IA externa. Qual ponto deseja esclarecer?",pausa:false};
   }
-  const m=texto.trim().match(/^(?:me chamo|meu nome é|meu nome e|(?:pode )?me cham(?:e|ar) de|prefiro ser chamad[oa] de)([^,!.?]+)[,.!? ]*$/iu);
+  const m=texto.trim().match(/^(?:me chamo|meu nome é|meu nome e|(?:pode )?me cham(?:e|ar) de|prefiro ser chamad[oa] de)([^,!.?]+)[,.!? ]*$/iu) ||
+    (c.entrevista?.atual==="tipo" && texto.trim().match(/^[Ss]ou (?:[ao] )?(\p{Lu}\p{Ll}+(?: (?:d[aeo]s?|e|\p{Lu}\p{Ll}+)){1,4})[.!]*$/u));
   const nome=nomeSeguro(m?m[1]:c.perguntou && !/^(pular|particular|orcamento|pessoal|outro|outros|preco|financeiro|contas|impostos|calculo|calculos|balanco|laudo|urgente|agendar|ola|boa|bom|humano|atendente|cliente|associacao|condominio|documentos|sim|nao)$/.test(s) && /^\p{L}{2,20}$/u.test(texto.trim())?texto:"",false);
   c.perguntou=false;
   if(nome)c.nome=nome;
@@ -1295,7 +1337,7 @@ var connectionStatus = "disconnected";
 var connectionOpenedAt = null;
 var lastMessageEventAt = null;
 var messageEventCount = 0;
-const BOT_REVISION = "v67-guia-atendimento";
+const BOT_REVISION = "v68-continuidade";
 // Não guardar nome, telefone em claro, conteúdo ou respostas no índice.
 const indiceEntrevista=path.join(AUTH_DIR,"entrevistas-v1.json");
 const criptoEntrevista=require("node:crypto");
@@ -1309,10 +1351,12 @@ try {
 function identificarAtendimento(key){
   const ids=[key.remoteJid,key.remoteJidAlt].filter(Boolean).map(x=>x.replace(/:\d+(?=@)/,""));
   const marcas=ids.map(x=>criptoEntrevista.createHmac("sha256",indice.sal).update(x).digest("hex"));
-  const cliente=carregarClientes().find(cli=>ids.includes(String(cli.numero).replace(/\D/g,"")+"@s.whatsapp.net"));
+  const fichas=carregarClientes().filter(cli=>ids.includes(String(cli.numero).replace(/\D/g,"")+"@s.whatsapp.net"));
+  const cliente=fichas[0];
+  const setor=fichas.length===1 && ["advocacia","contabilidade","psicanalise","pericias"].includes(cliente.setor)?cliente.setor:undefined;
   const conhecido=!!cliente||marcas.some(x=>indice.feitas[x]===true)||ids.some(x=>ADMIN_JIDS.has(x));
   const vinculo=cliente?.ativo===true && Number(cliente.honorario_mensal)>0?"mensal":cliente?"cadastrado":conhecido?"retorno":"desconhecido";
-  return {conhecido,marcas,vinculo};
+  return {conhecido,marcas,vinculo,setor};
 }
 function concluirEntrevista(marcas){
   if(marcas.every(x=>indice.feitas[x]))return;
@@ -1506,8 +1550,24 @@ function confirmacaoSemPergunta(texto,mensagem,perfil){
 }
 
 // Depois de uma confirmação, apenas cortesias ficam em silêncio. Não é pausa geral.
+const avisosRecentes=new Map();
+function continuidadeDocumental(key,texto,perfil){
+  const ids=[key.remoteJid,key.remoteJidAlt].filter(Boolean).map(marcaPausa);
+  const agora=Date.now();
+  if(perfil && agora-perfil.ts<1800000 && !perfil.entrevista)return false;
+  if(avisoDocumental(texto)){
+    for(const id of ids)avisosRecentes.set(id,agora+900000);
+    return true;
+  }
+  if(!ids.some(id=>avisosRecentes.get(id)>agora))return false;
+  if(!texto.trim() || /^(?:em )?(?:meu )?nome propr?io[.! ]*$/i.test(removeAccents(texto.trim())) ||
+    /^(?:[Ss]ou|[Mm]e chamo|[Mm]eu nome é) (?:[ao] )?\p{Lu}\p{Ll}+(?: (?:d[aeo]s?|e|\p{Lu}\p{Ll}+)){0,5}[.! ]*$/u.test(texto.trim()))return true;
+  for(const id of ids)avisosRecentes.delete(id);
+  return false;
+}
 const cortesiasRecentes=new Map();
 setInterval(()=>{
+  for(const [id,ate] of avisosRecentes)if(ate<=Date.now())avisosRecentes.delete(id);
   for(const [id,ate] of cortesiasRecentes)if(ate<=Date.now())cortesiasRecentes.delete(id);
 },60000).unref();
 function encerraComCortesia(key,texto,mensagem,perfil){
@@ -1516,6 +1576,7 @@ function encerraComCortesia(key,texto,mensagem,perfil){
   const agora=Date.now();
   const s=removeAccents(texto.toLowerCase()).replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D]/gu," ").replace(/[.,!;:\s]+/g," ").trim();
   const cumprimento=/^(?:(?:bom dia|boa tarde|boa noite|ola|oi|tudo bem|tudo certo|muito obrigad[oa]|obrigad[oa]|agradeco|valeu|para voce tambem|pra voce tambem|igualmente|um abraco|abraco|ate mais|bom fim de semana|bom final de semana|bom sabado|bom domingo|bom trabalho|fique com deus|adenilson|doutor|dr)(?: |$))+$/;
+  if(/^(?:ok |certo |ta bom )?(?:muito )?(?:obg[da]?|obrigad[oa]|agradeco|valeu)(?: (?:doutor|dr|adenilson))?$/.test(s))return true;
   const combinado=s.match(/^(combinado|tudo combinado|fechado|de acordo|ok|perfeito|entendido|certo|ta bom|beleza|confirmado) (.+)$/);
   if(confirmacaoSemPergunta(texto,mensagem,perfil) ||
     (combinado && cumprimento.test(combinado[2]) && confirmacaoSemPergunta(combinado[1],mensagem,perfil))){
@@ -2032,6 +2093,7 @@ async function startBot() {
         continue;
       }
       if(encerraComCortesia(msg.key,text,msg.message,perfilAtivo))continue;
+      if(!isAdmin && continuidadeDocumental(msg.key,text||"",perfilAtivo))continue;
       if (!/^[06]$/.test(clean) && !privacidade(clean) && !perfilAtivo?.guiaMensal && !perfilAtivo?.posBaixa && !perfilAtivo?.acompanhaCnpj && !perfilAtivo?.indicacao && !perfilAtivo?.consulta && !perfilAtivo?.cadastro && !perfilAtivo?.balanco && !perfilAtivo?.entrevista && !perfilAtivo?.perguntou && !perfilAtivo?.esclareceuDuvida && !perfilAtivo?.agenda && !perfilAtivo?.decisao && isFlood(from)) continue;
       if (!text) {
         if(!perfilAtivo && (msg.message.audioMessage || msg.message.imageMessage || msg.message.documentMessage) && !identificarAtendimento(msg.key).conhecido){
@@ -2205,7 +2267,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
       }
 
       const registro=identificarAtendimento(msg.key);
-      const rota = contextoLocal(from,text,msg.pushName,registro);
+      const rota = entradaReservada(from,text,registro) || contextoLocal(from,text,msg.pushName,registro);
       if(rota.concluida || (perfis.get(from)?.balanco?.fim && perfis.get(from)?.cadastro))concluirEntrevista(registro.marcas);
       let saida = rota.res;
       if (!saida && GROQ_API_KEY && rota.ctx.ia===undefined) {
@@ -2239,7 +2301,7 @@ Sua avaliação é muito importante para a melhoria contínua dos nossos serviç
           saida+="\nProtocolo: "+proto.protocol;
         }
         if (!saida.includes(prazoPessoal) && /Pré-cadastro para conferência|fará a confirmação pessoalmente|deixe os detalhes para a conversa pessoal/.test(saida)) saida+="\n\n"+prazoPessoal;
-        if(!isAdmin)saida+=agendarRetorno(from,proto.protocol,rota.motivo,perfis.get(from));
+        if(!isAdmin && !rota.prazoTratado)saida+=agendarRetorno(from,proto.protocol,rota.motivo,perfis.get(from));
         pausarAtendimento(msg.key);
         conversationHistory.delete(from);
         perfis.delete(from);

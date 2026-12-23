@@ -7,6 +7,21 @@ const ctx = vm.createContext({GROQ_API_KEY:"simulado",setInterval:()=>({unref(){
 vm.runInContext(src.slice(src.indexOf("const FOOTER ="),src.indexOf("var latestQR ="))+
   src.match(/function removeAccents[\s\S]*?\n}/)[0],ctx);
 const t=ctx.triagem;
+for(const msg of ["Hoje vou escanear os comprovantes e te mandov","Seguem os documentos solicitados","Vou te enviar as fotos dos relatórios amanhã"])assert.ok(ctx.avisoDocumental(msg),msg);
+for(const msg of ["Sou assistida dativa, quanto custa a consulta?","Sou seu assistido","Quando é minha audiência?","Preciso de assistência judiciária"]){
+  const r=t("reservado-"+msg,msg);
+  assert.equal(r.motivo,"reservado");
+  assert.ok(r.pausa);
+  assert.doesNotMatch(r.res,/R\$|pix|nome próprio|contratar/i);
+}
+for(const msg of ["Preciso de um relatório","Vou enviar documentos, qual o prazo?","Segue o relatório, é urgente","Quero excluir meus dados","Vou mandar os documentos para orçamento"])assert.ok(!ctx.avisoDocumental(msg),msg);
+for(const msg of ["Nome propio","Nome próprio","Em meu nome próprio","Sou Maria Silva"]){
+  const id="continuidade-"+msg;
+  assert.match(t(id,"Quero revisar um cálculo pericial").res,/nome próprio/);
+  assert.doesNotMatch(t(id,msg).res,/nome próprio ou representa/);
+  const dados=vm.runInContext("perfis",ctx).get(id).entrevista.dados;
+  assert.equal(dados.tipo,msg.startsWith("Sou")?"a confirmar":"pessoa física");
+}
 for(const conhecido of [true,false]){
   const id="baixa"+conhecido;
   const h=x=>t(id,x,"Hebert do Fernando Sócios LTDA",conhecido);
